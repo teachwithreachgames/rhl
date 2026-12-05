@@ -18,7 +18,38 @@
   #scoreboard .team{padding:6px 12px;font-size:15px;display:flex;align-items:center}
   .home{background:#1e5bd8}.away{background:#d42a2a}
   .num{padding:6px 12px;font-size:22px;background:#000;min-width:44px;text-align:center}
-  #clock{padding:6px 14px;font-size:20px;color:#f2c300;background:#1b1b1b;min-width:84px;text-align:center}
+  #clock{padding:4px 14px 2px;font-size:20px;color:#f2c300;background:#1b1b1b;min-width:84px;text-align:center;line-height:1}
+  #period{display:block;font-size:10px;color:#9ad3ff;letter-spacing:2px;margin-top:2px}
+  #nameBar{position:absolute;top:64px;left:50%;transform:translate(-50%,-8px);display:flex;align-items:stretch;opacity:0;
+    transition:opacity .25s,transform .25s;box-shadow:0 3px 0 #000;border:2px solid #fff;border-radius:6px;overflow:hidden;white-space:nowrap}
+  #nameBar.show{opacity:1;transform:translate(-50%,0)}
+  #nameBar span{padding:4px 10px;font-size:14px;display:flex;align-items:center}
+  #nbTeam{font-size:12px!important}
+  #nbNum{background:#000;color:#ffd000}
+  #nbName{background:#111827;letter-spacing:1px}
+  #nbTag{background:#ffd000;color:#000;font-size:11px!important}
+  /* team select */
+  .sel{display:flex;flex-direction:column;gap:12px;width:min(720px,96vw);cursor:default}
+  .row{display:flex;align-items:center;gap:10px;background:#0009;border:2px solid #fff3;border-radius:10px;padding:10px}
+  .row.focus{border-color:#ffd000;box-shadow:0 0 0 2px #ffd00055}
+  .row .lab{width:92px;font-size:12px;color:#9ad3ff;text-align:left;flex:none}
+  .arrow{background:#ffffff18;border:2px solid #fff6;color:#fff;border-radius:8px;width:40px;height:40px;font-family:inherit;font-size:18px;cursor:pointer;flex:none}
+  .card{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
+  .sw{width:54px;height:54px;border-radius:8px;flex:none;border:2px solid #fff;position:relative;overflow:hidden}
+  .sw i{position:absolute;left:0;right:0;height:9px}
+  .tname{text-align:left;min-width:0}
+  .tname b{display:block;font-size:clamp(15px,3vw,22px);line-height:1.05}
+  .tname small{font-family:system-ui,sans-serif;font-size:12px;color:#fffa}
+  .stats{display:grid;grid-template-columns:auto 1fr;gap:2px 6px;font-size:10px;margin-left:auto;width:150px;flex:none}
+  .bar{height:8px;background:#fff2;border-radius:3px;overflow:hidden;align-self:center}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,#ffd000,#ff6a00)}
+  .diff{flex:1;font-size:20px}
+  .go{font-family:inherit;font-size:22px;padding:12px;border-radius:10px;border:3px solid #fff;background:#d42a2a;color:#fff;cursor:pointer;box-shadow:0 4px 0 #000}
+  .go.focus{background:#ff3b3b;box-shadow:0 0 0 3px #ffd000,0 4px 0 #000}
+  .boxscore{font-family:system-ui,sans-serif;border-collapse:collapse;background:#0008;border-radius:8px;font-size:15px}
+  .boxscore td,.boxscore th{padding:6px 14px;text-align:center}
+  .boxscore th{font-family:'Bungee',Impact,sans-serif;font-weight:normal;color:#9ad3ff;font-size:12px}
+  @media (max-width:560px){.stats{width:96px}.row .lab{width:58px;font-size:10px}.sw{width:40px;height:40px}}
   #meters{position:absolute;left:16px;top:14px;width:170px}
   .label{font-size:11px;letter-spacing:1px;text-shadow:0 2px 0 #000;margin-top:6px}
   .meter{height:12px;background:#000a;border:2px solid #fff;border-radius:4px;overflow:hidden;margin-top:3px}
@@ -69,10 +100,11 @@
 
 <div id="hud">
   <div id="scoreboard">
-    <span class="team home">HOME</span><span class="num" id="scoreH">0</span>
-    <span id="clock">3:00</span>
-    <span class="num" id="scoreA">0</span><span class="team away">AWAY</span>
+    <span class="team home" id="teamH">HOME</span><span class="num" id="scoreH">0</span>
+    <span id="clock"><span id="clockT">2:00</span><span id="period">1ST</span></span>
+    <span class="num" id="scoreA">0</span><span class="team away" id="teamA">AWAY</span>
   </div>
+  <div id="nameBar"><span id="nbTeam">TBY</span><span id="nbNum">#17</span><span id="nbName">PLAYER</span><span id="nbTag"></span></div>
   <div id="meters">
     <div class="label">TURBO</div><div class="meter"><div id="turboBar"></div></div>
     <div id="chargeWrap"><div class="label">SHOT POWER</div><div class="meter"><div id="chargeBar"></div></div></div>
@@ -106,7 +138,7 @@
 const CFG = {
   HX: 30, HZ: 13, CR: 7,            // rink half-length, half-width, corner radius
   GOAL_X: 26, GOAL_HW: 2, NET_D: 1.8,
-  GAME_LEN: 180,                    // seconds
+  PERIODS: 3, PERIOD_LEN: 120,      // three 2-minute periods, then sudden-death overtime
   PUCK_R: 0.2, SK_R: 0.6, GOALIE_R: 0.8, GOALIE_SAVE_R: 0.62,   // body blocks skaters; save radius blocks pucks
   MAX_SPD: 9, TURBO_SPD: 13.5,
   GOALIE_SPD: 4.3, GOALIE_REACT: 6, FIVE_HOLE: 0.12,   // lower = leakier goalies
@@ -114,10 +146,51 @@ const CFG = {
   AI_POKE_RATE: 1.0,                // steals/sec when a stick is on the puck
   BIG_HIT: 13,                      // hit power that counts as a "big hit"
 };
-const TEAM_COLORS = [
-  { jersey: 0x1e5bd8, trim: 0xffffff, pants: 0x0d1b3a, helmet: 0xffffff },   // HOME (blue)
-  { jersey: 0xd42a2a, trim: 0x111111, pants: 0x161616, helmet: 0x1a1a1a },   // AWAY (red)
+// ---------------- TEAMS (all fictional) ----------------
+// stats are 1–10: spd = skating, sht = shot power/accuracy, chk = hitting (and staying on your feet), gol = goaltending
+// style: 0 classic stripes · 1 shoulder yoke · 2 double bars · 3 two-tone sleeves
+const TEAMS = [
+  { id: 'TBY', city: 'Thunder Bay', name: 'Sleeping Giants', style: 1,
+    colors: { jersey: 0x1f6b3a, trim: 0xf2c300, pants: 0x0f2a18, helmet: 0xf2c300 },
+    stats: { spd: 6, sht: 6, chk: 7, gol: 9 },
+    blurb: 'Tough, smart, and a brick wall in goal.',
+    skaters: [['Ville', 'Koskinen', 17, 'C'], ['Dougie', 'Bannon', 4, 'D'], ['Matti', 'Lahti', 91, 'W']], goalie: ['Jarkko', 'Heino', 31] },
+  { id: 'IRB', city: 'Iron Range', name: 'Bruisers', style: 2,
+    colors: { jersey: 0x1c1c1e, trim: 0xff7a00, pants: 0x111111, helmet: 0xff7a00 },
+    stats: { spd: 4, sht: 5, chk: 10, gol: 6 },
+    blurb: 'Slow skaters. Very large humans.',
+    skaters: [['Moose', 'Kowalchuk', 44, 'D'], ['Tank', 'Mercer', 55, 'D'], ['Hal', 'Drobny', 8, 'W']], goalie: ['Stan', 'Pelletier', 35] },
+  { id: 'NLT', city: 'Northern', name: 'Lights', style: 3,
+    colors: { jersey: 0x5b2a86, trim: 0x2fd4c4, pants: 0x221033, helmet: 0xffffff },
+    stats: { spd: 10, sht: 7, chk: 3, gol: 5 },
+    blurb: 'Fastest team in the league. Hates contact.',
+    skaters: [['Remi', 'Fontaine', 9, 'C'], ['Ozzy', 'Nakamura', 13, 'W'], ['Tyler', 'Quill', 22, 'W']], goalie: ['Sasha', 'Volkov', 1] },
+  { id: 'HBS', city: 'Harbour', name: 'Sharks', style: 0,
+    colors: { jersey: 0x14325c, trim: 0xb8c4d0, pants: 0x0b1a30, helmet: 0xb8c4d0 },
+    stats: { spd: 7, sht: 10, chk: 5, gol: 5 },
+    blurb: 'Snipers. Will score from anywhere.',
+    skaters: [['Gord', 'MacLeod', 19, 'C'], ['Luc', 'Thibault', 27, 'W'], ['Danny', 'Okafor', 88, 'W']], goalie: ['Benny', 'Kwan', 30] },
+  { id: 'PRP', city: 'Prairie', name: 'Plowboys', style: 2,
+    colors: { jersey: 0xb3261e, trim: 0xf3e6c8, pants: 0x3a1410, helmet: 0xf3e6c8 },
+    stats: { spd: 5, sht: 6, chk: 8, gol: 7 },
+    blurb: 'Hard-working farm boys. Grinders.',
+    skaters: [['Wade', 'Lindqvist', 24, 'C'], ['Curtis', 'Hamm', 6, 'D'], ['Jory', 'Sawchenko', 12, 'W']], goalie: ['Big Ed', 'Dutka', 29] },
+  { id: 'FBF', city: 'Frostbite', name: 'Foxes', style: 1,
+    colors: { jersey: 0xeef1f5, trim: 0xd8402b, pants: 0x2a3a55, helmet: 0xd8402b },
+    stats: { spd: 8, sht: 8, chk: 4, gol: 4 },
+    blurb: 'Flashy offence. Leaky goaltending.',
+    skaters: [['Kit', 'Sorensen', 7, 'C'], ['Rory', 'Banks', 16, 'W'], ['Felix', 'Ouellet', 71, 'D']], goalie: ['Noel', 'Frost', 33] },
 ];
+// difficulty mostly changes the CPU team (team 1)
+const DIFFS = {
+  EASY:   { cpuSpd: 0.93, check: 1.4, poke: 0.55, cpuGoalie: 0.82, myGoalie: 1.12, aim: 0.85 },
+  NORMAL: { cpuSpd: 1.0,  check: 2.6, poke: 1.0,  cpuGoalie: 1.0,  myGoalie: 1.0,  aim: 0.5 },
+  HARD:   { cpuSpd: 1.06, check: 3.4, poke: 1.45, cpuGoalie: 1.14, myGoalie: 0.94, aim: 0.28 },
+};
+const DIFF_NAMES = ['EASY', 'NORMAL', 'HARD'];
+const PERIOD_NAMES = ['1ST', '2ND', '3RD'];
+const hex = c => '#' + c.toString(16).padStart(6, '0');
+const TEAM_COLORS = [TEAMS[0].colors, TEAMS[1].colors];   // filled in properly by applyTeams()
 
 // ---------------- HELPERS ----------------
 const $ = id => document.getElementById(id);
@@ -330,7 +403,7 @@ function makeSkaterMesh(color, helmetColor) {
   add(new THREE.BoxGeometry(0.38, 0.1, 0.05), stickMat, 0.95, 0.05, 0.32);
   const disc = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.7, 24), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55 }));
   disc.rotation.x = -Math.PI / 2; disc.position.y = 0.025; root.add(disc);
-  root.userData = { body, legs, jersey };
+  root.userData = { body, legs, jersey, helm };
   return root;
 }
 
@@ -349,7 +422,7 @@ function makeGoalieMesh(color) {
   add(new THREE.BoxGeometry(0.1, 0.45, 0.32), white, 0.3, 1.0, -0.6);
   add(new THREE.BoxGeometry(0.06, 0.6, 0.12), dark, 0.38, 0.45, -0.45);
   add(new THREE.BoxGeometry(0.55, 0.12, 0.06), dark, 0.55, 0.06, -0.2);
-  root.userData = { body };
+  root.userData = { body, jersey };
   return root;
 }
 
@@ -361,6 +434,7 @@ class Skater {
       stun: 0, flying: 0, checkT: 0, checkCD: 0, pickupCD: 0,
       charge: 0, charging: false, streak: 0, fire: 0,
       shootDelay: null, laneBias: 0, laneZ: [0, -6, 6][idx], tumbleSign: 1, anim: Math.random() * 10,
+      spdMul: 1, shtBonus: 0, chkMul: 1, chkRes: 1, aimNoise: 0.5, first: '', last: '', num: 0, pos: '',
     });
     this.mesh = makeSkaterMesh(TEAM_COLORS[team].jersey, TEAM_COLORS[team].helmet);
     scene.add(this.mesh);
@@ -368,7 +442,8 @@ class Skater {
 }
 class Goalie {
   constructor(team) {
-    Object.assign(this, { team, isGoalie: true, side: team === 0 ? -1 : 1, z: 0, trackZ: 0, hold: 0, rolled: false, passThrough: false, saveAnim: 0 });
+    Object.assign(this, { team, isGoalie: true, side: team === 0 ? -1 : 1, z: 0, trackZ: 0, hold: 0, rolled: false, passThrough: false, saveAnim: 0,
+      spd: CFG.GOALIE_SPD, react: CFG.GOALIE_REACT, saveR: CFG.GOALIE_SAVE_R });
     this.x = this.side * (CFG.GOAL_X - 0.8);
     this.mesh = makeGoalieMesh(TEAM_COLORS[team].jersey); scene.add(this.mesh);
   }
@@ -411,7 +486,7 @@ function rigUniformMaterial(base, colors, goalie) {
   m.userData.u = {
     uJersey: { value: new THREE.Color(colors.jersey) }, uTrim: { value: new THREE.Color(colors.trim) },
     uPants: { value: new THREE.Color(colors.pants) }, uFire: { value: 0 }, uGoalie: { value: goalie ? 1 : 0 },
-    uSkin: { value: new THREE.Vector3(1, 1, 1) },
+    uSkin: { value: new THREE.Vector3(1, 1, 1) }, uStyle: { value: 0 },
   };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.u);
@@ -427,7 +502,7 @@ function rigUniformMaterial(base, colors, goalie) {
         else bulk = 0.02;
         transformed += objectNormal * bulk;
       }`);
-    sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uJersey, uTrim, uPants, uSkin;\nuniform float uFire, uGoalie;\n' +
+    sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uJersey, uTrim, uPants, uSkin;\nuniform float uFire, uGoalie, uStyle;\n' +
       sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       {
         float ax = abs(vBind.x), y = vBind.y;
@@ -439,12 +514,17 @@ function rigUniformMaterial(base, colors, goalie) {
         else if (y > 1.565 && ax < 0.2) dressed = false;                    // neck + head: skin
         else if (y > 1.0 || (ax > 0.2 && y > 1.25)) {                       // jersey + sleeves
           col = uJersey;
-          if ((ax > 0.47 && ax < 0.53) || (y > 1.03 && y < 1.08 && ax < 0.3)) col = uTrim;
+          bool hem1 = y > 1.03 && y < 1.075 && ax < 0.3, hem2 = y > 1.1 && y < 1.135 && ax < 0.3;
+          if (uStyle < 0.5) { if ((ax > 0.47 && ax < 0.53) || hem1) col = uTrim; }                         // classic
+          else if (uStyle < 1.5) { if ((y > 1.39 && ax < 0.42) || hem1 || (ax > 0.5 && ax < 0.54)) col = uTrim; } // shoulder yoke
+          else if (uStyle < 2.5) { if (hem1 || hem2 || (ax > 0.44 && ax < 0.47) || (ax > 0.5 && ax < 0.53)) col = uTrim; } // double bars
+          else { if (ax > 0.32 || hem1) col = uTrim; if (ax > 0.5 && ax < 0.54) col = uJersey; }          // two-tone sleeves
         }
         else if (y > 0.70) { col = uPants; if (ax > 0.2 && ax < 0.235) col = uTrim; } // breezers
         else if (y > 0.11) {                                                // socks / goalie pads
           col = uGoalie > 0.5 ? vec3(0.95) : uJersey;
           if (y > 0.34 && y < 0.42) col = uGoalie > 0.5 ? uJersey : uTrim;
+          if (uStyle > 1.5 && uStyle < 2.5 && y > 0.45 && y < 0.49 && uGoalie < 0.5) col = uTrim;
         }
         else col = vec3(0.07);                                              // skates
         if (dressed) diffuseColor.rgb = col * shade; else diffuseColor.rgb *= uSkin;
@@ -525,7 +605,7 @@ function rigProps(colors, goalie, look) {
       new THREE.MeshBasicMaterial({ color: 0xdddddd, wireframe: true }));
     cage.position.set(0, 1.65, 0.02); g.userData.headExtras = [cage];
   } else g.userData.headExtras = [visor];
-  g.userData.helmet = helmet;
+  g.userData.helmet = helmet; g.userData.helmMat = helmMat;
   g.userData.stick = buildStick(look.stick, goalie);
   if (goalie) {
     const glove = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.07, 16), new THREE.MeshStandardMaterial({ color: colors.trim }));
@@ -569,6 +649,7 @@ class RigPlayer {
       bl.position.set(-0.84, 1.45, 0.0);                               // right hand
       for (const [p, b] of [[gl, 'hand_l'], [bl, 'hand_r']]) { p.castShadow = true; this.model.add(p); this.model.updateMatrixWorld(true); this.bones[b].attach(p); }
     }
+    this.helmMat = props.userData.helmMat; this.gloveMat = goalie ? props.userData.glove.material : null;
     this.stick = props.userData.stick;
     this.root.add(this.stick.group);               // stick lives in root space, posed every frame
     // animation
@@ -614,6 +695,12 @@ class RigPlayer {
     this.upLock = hold != null ? hold : clip.duration / speed;
   }
   setFire(v) { if (this.bodyMat) this.bodyMat.userData.u.uFire.value = v; }
+  setColors(colors, style) {
+    const u = this.bodyMat && this.bodyMat.userData.u;
+    if (u) { u.uJersey.value.setHex(colors.jersey); u.uTrim.value.setHex(colors.trim); u.uPants.value.setHex(colors.pants); u.uStyle.value = style || 0; }
+    if (this.helmMat) this.helmMat.color.setHex(colors.helmet);
+    if (this.gloveMat) this.gloveMat.color.setHex(colors.trim);
+  }
   update(dt, lean, stickMode) {
     if (this.upLock > 0) this.upLock -= dt;
     // three's mixer only writes a bone when its value changes, so restore last frame's pre-adjustment pose first
@@ -745,9 +832,11 @@ function readMove() {
 addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   sfx.init();
+  if (game.menu === 'select') { selectKey(e.code); return; }
   if (!e.repeat && KEYMAP[e.code]) latch[KEYMAP[e.code]] = true;
   keys[e.code] = true;
-  if (e.code === 'Enter' && (game.state === 'title' || game.state === 'over')) newGame();
+  if (e.code === 'Enter' && (game.state === 'title' || game.state === 'over')) showSelect();
+  if (e.code === 'Enter' && game.state === 'intermission' && game.stateT > 0.6) nextPeriod();
   if ((e.code === 'KeyP' || e.code === 'Escape') && ['play', 'faceoff', 'goal'].includes(game.state)) togglePause();
   if (e.code === 'KeyM') sfx.toggleMute();
 });
@@ -839,7 +928,7 @@ function stepSkater(s, mx, mz, dt) {
     const useTurbo = s.turboHeld && s.turbo > 0.02 && mag > 0.1;
     s.turbo = useTurbo ? Math.max(0, s.turbo - dt * 0.42) : Math.min(1, s.turbo + dt * 0.15);
     s.turboOn = useTurbo;
-    let maxSp = useTurbo ? CFG.TURBO_SPD : CFG.MAX_SPD;
+    let maxSp = (useTurbo ? CFG.TURBO_SPD : CFG.MAX_SPD) * s.spdMul;
     if (s.fire > 0) maxSp *= 1.12;
     if (puck.owner === s) maxSp *= 0.94;
     const f = Math.min(1, (mag > 0.05 ? (useTurbo ? 5 : 3.5) : 1.0) * dt);
@@ -894,6 +983,7 @@ function doHit(a, b) {
   let rx = b.x - a.x, rz = b.z - a.z; const rl = Math.hypot(rx, rz) || 1e-3; rx /= rl; rz /= rl;
   if (rx * fx + rz * fz < 0.15) return false;
   let power = Math.max(0, (a.vx - b.vx) * fx + (a.vz - b.vz) * fz) * 0.8 + 4;
+  power *= a.chkMul / b.chkRes;          // team checking ratings
   if (a.turboCheck) power *= 1.3;
   if (a.fire > 0) power *= 1.25;
   let px = fx + rx, pz = fz + rz; const pl = Math.hypot(px, pz) || 1; px /= pl; pz /= pl;
@@ -907,6 +997,7 @@ function doHit(a, b) {
   game.shake = Math.max(game.shake, Math.min(0.9, power / 22));
   sfx.hit(power);
   if (power > CFG.BIG_HIT) {
+    game.hits[a.team]++; showNameBar(a, 'BIG HIT', 1.4);
     showMsg(pick(['BIG HIT!', 'CRUSHED!', 'BOOM!', 'LIT UP!', 'WRECKED!']), 'hit', 1.1);
     addStreak(a); if (b.fire <= 0) b.streak = 0;
   }
@@ -936,22 +1027,23 @@ function gainPuck(s) {
 
 function shoot(s, power, mv) {
   if (puck.owner !== s) return;
-  const atk = s.team === 0 ? 1 : -1, goalX = atk * CFG.GOAL_X, g = goalies[1 - s.team];
+  const atk = atkDir(s.team), goalX = atk * CFG.GOAL_X, g = goalies[1 - s.team];
+  game.shots[s.team]++;
   let aimZ = g.z > 0 ? -1.55 : 1.55;
   if (mv && Math.abs(mv.z) > 0.35) aimZ = Math.sign(mv.z) * 1.55;
-  if (s !== game.human) aimZ += rand(-0.5, 0.5);
+  if (s !== game.human) aimZ += rand(-s.aimNoise, s.aimNoise);
   let dx = Math.cos(s.facing), dz = Math.sin(s.facing);
   let gx = goalX - puck.x, gz = aimZ - puck.z; const gl = Math.hypot(gx, gz) || 1; gx /= gl; gz /= gl;
   if (dx * gx + dz * gz > -0.2) { dx = gx; dz = gz; }      // auto-aim unless facing away from goal
   const a = Math.atan2(dz, dx) + (Math.random() - 0.5) * (0.12 - 0.08 * power);
-  let speed = 24 + 22 * power; if (s.fire > 0) { speed += 8; puck.fireTrail = 0.7; }
+  let speed = 24 + 22 * power + s.shtBonus; if (s.fire > 0) { speed += 8; puck.fireTrail = 0.7; }
   puck.owner = null; puck.vx = Math.cos(a) * speed; puck.vz = Math.sin(a) * speed; puck.lastTouch = s;
   s.pickupCD = 0.4; s.facing = a; s.swingT = 0.3; s.swingBig = true;
   sfx.shot(); burstSnow(puck.x, puck.z, 6);
 }
 
 function bestPassTarget(s, mv) {
-  let best = null, bs = -1e9; const atk = s.team === 0 ? 1 : -1;
+  let best = null, bs = -1e9; const atk = atkDir(s.team);
   for (const m of teams[s.team]) {
     if (m === s || m.stun > 0) continue;
     const dx = m.x - s.x, dz = m.z - s.z, d = Math.hypot(dx, dz) || 1;
@@ -982,7 +1074,7 @@ function stickPoint(s) {
 function checkGoalSeg(ox, x, z) {
   for (const side of [1, -1]) {
     if (ox * side < CFG.GOAL_X && x * side >= CFG.GOAL_X && Math.abs(z) < CFG.GOAL_HW - CFG.PUCK_R * 0.5) {
-      goalScored(side === 1 ? 0 : 1, side); return true;
+      goalScored(atkDir(0) === side ? 0 : 1, side); return true;
     }
   }
   return false;
@@ -994,7 +1086,7 @@ function containInNet() {
   puck.vx *= 0.92; puck.vz *= 0.92;
 }
 function goalieSave(g) {
-  const dx = puck.x - g.x, dz = puck.z - g.z, d = Math.hypot(dx, dz), R = CFG.GOALIE_SAVE_R + CFG.PUCK_R;
+  const dx = puck.x - g.x, dz = puck.z - g.z, d = Math.hypot(dx, dz), R = g.saveR + CFG.PUCK_R;
   if (d >= R) { if (d > R + 0.6) { g.rolled = false; g.passThrough = false; } return; }
   if (g.passThrough) return;
   const sp = Math.hypot(puck.vx, puck.vz);
@@ -1005,7 +1097,7 @@ function goalieSave(g) {
   if (vn < 0) { puck.vx -= 1.5 * vn * nx; puck.vz -= 1.5 * vn * nz; }
   puck.vx *= 0.6; puck.vz = puck.vz * 0.6 + rand(-4, 4);
   g.saveAnim = 0.4; sfx.save();
-  if (sp > 20) showMsg(pick(['SAVE!', 'DENIED!', 'ROBBED!']), 'save', 0.8);
+  if (sp > 20) { showMsg(pick(['SAVE!', 'DENIED!', 'ROBBED!']), 'save', 0.8); showNameBar(g, 'SAVE', 1.4); }
   if (sp < 14 && Math.hypot(puck.vx, puck.vz) < 5) { puck.owner = g; g.hold = 0.8; }
 }
 function goalieClear(g) {
@@ -1054,7 +1146,7 @@ function pickups(dt) {
       if (s.stun > 0 || s.pickupCD > 0) continue;
       const sp = stickPoint(s);
       if (Math.hypot(puck.x - sp.x, puck.z - sp.z) < 0.75) {
-        const rate = s === game.human ? 1.4 : CFG.AI_POKE_RATE;
+        const rate = s === game.human ? 1.4 : s.team === 1 ? game.diff.poke : CFG.AI_POKE_RATE;
         if (Math.random() < rate * dt) { o.pickupCD = 0.7; gainPuck(s); sfx.pass(); break; }
       }
     }
@@ -1081,8 +1173,8 @@ function updateGoalie(g, dt) {
     const t = (g.x - puck.x) / puck.vx; if (t > 0 && t < 1.5) tz = puck.z + puck.vz * t;
   }
   tz = clamp(tz, -(CFG.GOAL_HW - 0.45), CFG.GOAL_HW - 0.45);
-  g.trackZ += (tz - g.trackZ) * Math.min(1, CFG.GOALIE_REACT * dt);
-  g.z += clamp(g.trackZ - g.z, -CFG.GOALIE_SPD * dt, CFG.GOALIE_SPD * dt);
+  g.trackZ += (tz - g.trackZ) * Math.min(1, g.react * dt);
+  g.z += clamp(g.trackZ - g.z, -g.spd * dt, g.spd * dt);
   const tx = side * (CFG.GOAL_X - 0.8 - (puck.x * side > 8 ? 0.5 : 0));
   g.x += (tx - g.x) * Math.min(1, 3 * dt);
   g.saveAnim = Math.max(0, g.saveAnim - dt);
@@ -1116,7 +1208,7 @@ function steerTo(s, tx, tz) {
 function aiSkater(s, dt) {
   s.turboHeld = false;
   if (s.stun > 0) return ZERO;
-  const atk = s.team === 0 ? 1 : -1, goalX = atk * CFG.GOAL_X, ownX = -goalX;
+  const atk = atkDir(s.team), goalX = atk * CFG.GOAL_X, ownX = -goalX;
   const owner = puck.owner, opps = teams[1 - s.team];
   let tx = s.x, tz = s.z;
 
@@ -1141,7 +1233,7 @@ function aiSkater(s, dt) {
       tx = owner.x + (owner.vx || 0) * 0.35; tz = owner.z + (owner.vz || 0) * 0.35;
       const d = dist(s, owner);
       s.turboHeld = d > 5 && s.turbo > 0.35;
-      if (!owner.isGoalie && d < 2.4 && s.checkCD <= 0 && Math.random() < CFG.AI_CHECK_RATE * dt) {
+      if (!owner.isGoalie && d < 2.4 && s.checkCD <= 0 && Math.random() < (s.team === 1 ? game.diff.check : CFG.AI_CHECK_RATE) * dt) {
         s.facing = Math.atan2(owner.z - s.z, owner.x - s.x); s.turboHeld = Math.random() < 0.5; startCheck(s);
       }
     } else {
@@ -1192,16 +1284,44 @@ function humanControl(s, dt) {
 }
 
 // ---------------- GAME FLOW ----------------
-const game = { state: 'title', stateT: 0, paused: false, score: [0, 0], clock: CFG.GAME_LEN, overtime: false, human: null, shake: 0, goalSide: 0 };
+const game = { state: 'title', stateT: 0, paused: false, score: [0, 0], clock: CFG.PERIOD_LEN, overtime: false, human: null, shake: 0, goalSide: 0,
+  period: 1, flip: 1, shots: [0, 0], hits: [0, 0], teamIdx: [0, 1], diffIdx: 1, diff: DIFFS.NORMAL, menu: 'title', selRow: 0 };
+try { const sv = JSON.parse(localStorage.getItem('rw_sel') || 'null'); if (sv && sv.teamIdx && sv.teamIdx[0] !== sv.teamIdx[1]) { game.teamIdx = sv.teamIdx; game.diffIdx = sv.diffIdx | 0; } } catch (e) {}
+function saveSel() { try { localStorage.setItem('rw_sel', JSON.stringify({ teamIdx: game.teamIdx, diffIdx: game.diffIdx })); } catch (e) {} }
+// which way each team shoots: team 0 attacks +x in periods 1 & 3, teams swap ends every period
+const atkDir = team => (team === 0 ? 1 : -1) * game.flip;
+const POS_NAMES = { C: 'CENTRE', D: 'DEFENCE', W: 'WING' };
+const textOn = c => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; return (r * 0.299 + g * 0.587 + b * 0.114) > 160 ? '#111' : '#fff'; };
+function applyTeams() {
+  const D = game.diff = DIFFS[DIFF_NAMES[game.diffIdx]];
+  for (let t = 0; t < 2; t++) {
+    const T = TEAMS[game.teamIdx[t]], st = T.stats; TEAM_COLORS[t] = T.colors;
+    teams[t].forEach((s, i) => {
+      const [first, last, num, pos] = T.skaters[i];
+      Object.assign(s, { first, last, num, pos,
+        spdMul: (1 + (st.spd - 6) * 0.03) * (t === 1 ? D.cpuSpd : 1),
+        shtBonus: (st.sht - 6) * 1.6,
+        chkMul: 1 + (st.chk - 6) * 0.07, chkRes: 1 + (st.chk - 6) * 0.04,
+        aimNoise: (t === 1 ? D.aim : 0.5) * (1.4 - st.sht * 0.06) });
+      s.mesh.userData.jersey.color.setHex(T.colors.jersey); s.mesh.userData.helm.color.setHex(T.colors.helmet);
+      if (s.rig) s.rig.setColors(T.colors, T.style);
+    });
+    const g = goalies[t], gm = (1 + (st.gol - 6) * 0.06) * (t === 1 ? D.cpuGoalie : D.myGoalie);
+    Object.assign(g, { first: T.goalie[0], last: T.goalie[1], num: T.goalie[2], pos: 'G',
+      spd: CFG.GOALIE_SPD * gm, react: CFG.GOALIE_REACT * gm, saveR: CFG.GOALIE_SAVE_R + (st.gol - 6) * 0.018 + (gm - 1) * 0.08 });
+    g.mesh.userData.jersey.color.setHex(T.colors.jersey);
+    if (g.rig) g.rig.setColors(T.colors, T.style);
+  }
+}
 const setState = s => { game.state = s; game.stateT = 0; };
 
 function resetPositions() {
   const FO = [[-1.9, 0], [-7, -6.5], [-7, 6.5]];
   for (let i = 0; i < 3; i++) for (let t = 0; t < 2; t++) {
-    const s = teams[t][i], m = t === 0 ? 1 : -1;
-    Object.assign(s, { x: FO[i][0] * m, z: FO[i][1], vx: 0, vz: 0, facing: t === 0 ? 0 : Math.PI, stun: 0, flying: 0, checkT: 0, charging: false, charge: 0, shootDelay: null });
+    const s = teams[t][i], m = atkDir(t);
+    Object.assign(s, { x: FO[i][0] * m, z: FO[i][1], vx: 0, vz: 0, facing: m > 0 ? 0 : Math.PI, stun: 0, flying: 0, checkT: 0, charging: false, charge: 0, shootDelay: null });
   }
-  for (const g of goalies) Object.assign(g, { z: 0, trackZ: 0, hold: 0, rolled: false, passThrough: false, x: g.side * (CFG.GOAL_X - 0.8) });
+  for (const g of goalies) { g.side = -atkDir(g.team); Object.assign(g, { z: 0, trackZ: 0, hold: 0, rolled: false, passThrough: false, x: g.side * (CFG.GOAL_X - 0.8) }); }
   Object.assign(puck, { x: 0, z: 0, vx: 0, vz: 0, owner: null, lastTouch: null, fireTrail: 0 });
   game.goalSide = 0;
 }
@@ -1214,8 +1334,9 @@ function resetFaceoff(attract) {
 function startPlay() { setState('play'); showMsg('GO!', '', 0.8); sfx.whistle(); puck.vx = rand(-1, 1); puck.vz = rand(-2.5, 2.5); }
 
 function newGame() {
-  sfx.init();
-  game.score = [0, 0]; game.clock = CFG.GAME_LEN; game.overtime = false; game.paused = false;
+  sfx.init(); game.menu = ''; saveSel(); applyTeams();
+  game.score = [0, 0]; game.clock = CFG.PERIOD_LEN; game.overtime = false; game.paused = false;
+  game.period = 1; game.flip = 1; game.shots = [0, 0]; game.hits = [0, 0]; lastHuman = null;
   for (const s of allSkaters) { s.streak = 0; s.fire = 0; s.turbo = 1; }
   hideOverlay(); resetFaceoff(false);
 }
@@ -1223,24 +1344,46 @@ function goalScored(team, side) {
   if (game.state === 'title') { resetFaceoff(true); return; }
   if (game.state !== 'play') return;
   game.score[team]++; game.goalSide = side;
-  const fiveHole = goalies[side === 1 ? 1 : 0].passThrough;
+  const fiveHole = goalies.find(g => g.side === side).passThrough;
   if (puck.owner) puck.owner = null;
   const scorer = puck.lastTouch && puck.lastTouch.team === team ? puck.lastTouch : null;
   setState('goal'); game.scorer = scorer;
   sfx.horn(); showMsg(fiveHole ? 'FIVE HOLE!' : 'GOAL!', 'goal', 2.2);
+  if (scorer) showNameBar(scorer, 'GOAL', 3);
   game.shake = Math.max(game.shake, 0.5);
   if (scorer) addStreak(scorer);
   for (const s of teams[1 - team]) { s.fire = 0; s.streak = 0; }
 }
-function endRegulation() {
-  if (game.score[0] === game.score[1]) { game.overtime = true; sfx.whistle(); resetFaceoff(false); showMsg('OVERTIME!', '', 1.6); }
-  else endGame();
+function boxScore() {
+  const T = game.teamIdx.map(i => TEAMS[i]);
+  const row = t => `<tr><td style="text-align:left"><b style="color:${hex(T[t].colors.jersey === 0xeef1f5 ? T[t].colors.trim : T[t].colors.jersey)}">■</b> ${T[t].city} ${T[t].name}</td><td>${game.score[t]}</td><td>${game.shots[t]}</td><td>${game.hits[t]}</td></tr>`;
+  return `<table class="boxscore"><tr><th></th><th>GOALS</th><th>SHOTS</th><th>BIG HITS</th></tr>${row(0)}${row(1)}</table>`;
+}
+function endPeriod() {
+  sfx.horn();
+  const tied = game.score[0] === game.score[1];
+  if (game.period >= CFG.PERIODS && !tied) { endGame(); return; }
+  setState('intermission');
+  const next = game.period >= CFG.PERIODS ? 'SUDDEN-DEATH OVERTIME' : 'THE ' + PERIOD_NAMES[game.period] + ' PERIOD';
+  showOverlay(`<p class="sub">END OF THE ${PERIOD_NAMES[game.period - 1]} PERIOD</p>
+    <h1 style="font-size:clamp(36px,8vw,80px)">${TEAMS[game.teamIdx[0]].id} ${game.score[0]} – ${game.score[1]} ${TEAMS[game.teamIdx[1]].id}</h1>
+    ${boxScore()}<p class="foot">Teams switch ends.</p><p class="blink">PRESS ENTER / TAP FOR ${next}</p>`);
+}
+function nextPeriod() {
+  hideOverlay();
+  game.period++; game.flip = game.period % 2 === 0 ? -1 : 1;
+  if (game.period > CFG.PERIODS) game.overtime = true; else game.clock = CFG.PERIOD_LEN;
+  for (const s of allSkaters) { s.turbo = 1; s.fire = 0; s.streak = 0; }
+  lastHuman = null; resetFaceoff(false);
+  showMsg(game.overtime ? 'OVERTIME!' : PERIOD_NAMES[game.period - 1] + ' PERIOD', '', 1.6);
 }
 function endGame() {
   setState('over'); sfx.horn();
-  const [h, a] = game.score, win = h > a;
-  showOverlay(`<h1 class="${win ? '' : 'lose'}">${win ? 'YOU<br>WIN!' : 'YOU<br>LOSE'}</h1>
-    <p class="final">HOME ${h} &nbsp;—&nbsp; ${a} AWAY</p><p class="blink">PRESS ENTER / TAP TO PLAY AGAIN</p>`);
+  const [h, a] = game.score, win = h > a, W = TEAMS[game.teamIdx[win ? 0 : 1]];
+  showOverlay(`<p class="sub">FINAL${game.overtime ? ' (OT)' : ''}</p>
+    <h1 class="${win ? '' : 'lose'}">${win ? 'YOU<br>WIN!' : 'YOU<br>LOSE'}</h1>
+    <p class="final">${W.city.toUpperCase()} ${W.name.toUpperCase()} WIN ${Math.max(h, a)}–${Math.min(h, a)}</p>
+    ${boxScore()}<p class="blink">PRESS ENTER / TAP TO PLAY AGAIN</p>`);
 }
 function togglePause() {
   game.paused = !game.paused;
@@ -1260,7 +1403,7 @@ function updateLive(dt, live) {
   updatePuck(dt);
   if (game.state === 'play' || game.state === 'title') pickups(dt);
   if (live && game.state === 'play' && !game.overtime) {
-    game.clock -= dt; if (game.clock <= 0) { game.clock = 0; endRegulation(); }
+    game.clock -= dt; if (game.clock <= 0) { game.clock = 0; endPeriod(); }
   }
 }
 function updateGlide(dt) {
@@ -1274,10 +1417,76 @@ function updateGlide(dt) {
 const overlay = $('overlay');
 function showOverlay(html) { overlay.innerHTML = html; overlay.classList.remove('hidden'); }
 function hideOverlay() { overlay.classList.add('hidden'); }
-overlay.addEventListener('pointerdown', () => {
+overlay.addEventListener('pointerdown', e => {
   sfx.init();
-  if (game.state === 'title' || game.state === 'over') newGame(); else if (game.paused) togglePause();
+  if (game.menu === 'select') {
+    const a = e.target.closest('.arrow'), go = e.target.closest('[data-go]'), r = e.target.closest('.row');
+    if (a) selChange(+a.dataset.row, +a.dataset.d);
+    else if (go) newGame();
+    else if (r) { game.selRow = +r.dataset.row; showSelect(); }
+    return;
+  }
+  if (game.state === 'title' || game.state === 'over') showSelect();
+  else if (game.state === 'intermission' && game.stateT > 0.6) nextPeriod();
+  else if (game.paused) togglePause();
 });
+
+// ---------------- TEAM SELECT ----------------
+function teamCard(T) {
+  const bars = [['SPD', 'spd'], ['SHT', 'sht'], ['CHK', 'chk'], ['GOL', 'gol']]
+    .map(([l, k]) => `<span>${l}</span><span class="bar"><i style="width:${T.stats[k] * 10}%"></i></span>`).join('');
+  return `<div class="card"><div class="sw" style="background:${hex(T.colors.jersey)}"><i style="top:12px;background:${hex(T.colors.trim)}"></i><i style="bottom:0;height:14px;background:${hex(T.colors.pants)}"></i></div>
+    <div class="tname"><b>${T.city.toUpperCase()}<br>${T.name.toUpperCase()}</b><small>${T.blurb}</small></div>
+    <div class="stats">${bars}</div></div>`;
+}
+function showSelect() {
+  if (game.state === 'over') { setState('title'); resetFaceoff(true); }
+  game.menu = 'select'; applyTeams();
+  const row = (i, lab, inner) => `<div class="row ${game.selRow === i ? 'focus' : ''}" data-row="${i}"><span class="lab">${lab}</span>
+    <button class="arrow" data-row="${i}" data-d="-1">◀</button>${inner}<button class="arrow" data-row="${i}" data-d="1">▶</button></div>`;
+  showOverlay(`<div class="sel">
+    <h1 style="font-size:clamp(28px,6vw,54px)">PICK YOUR TEAM</h1>
+    ${row(0, 'YOUR TEAM', teamCard(TEAMS[game.teamIdx[0]]))}
+    ${row(1, 'OPPONENT', teamCard(TEAMS[game.teamIdx[1]]))}
+    ${row(2, 'DIFFICULTY', `<div class="diff">${DIFF_NAMES[game.diffIdx]}</div>`)}
+    <button class="go ${game.selRow === 3 ? 'focus' : ''}" data-go="1">FACE OFF!</button>
+    <p class="foot">W / S choose · A / D change · ENTER start · 3 periods of ${CFG.PERIOD_LEN / 60} min</p></div>`);
+}
+function selChange(row, d) {
+  if (row === 2) game.diffIdx = (game.diffIdx + d + 3) % 3;
+  else if (row < 2) {
+    let i = game.teamIdx[row];
+    do { i = (i + d + TEAMS.length) % TEAMS.length; } while (i === game.teamIdx[1 - row]);   // can't play yourself
+    game.teamIdx[row] = i;
+  }
+  game.selRow = row; saveSel(); sfx.tick(); showSelect();
+}
+function selectKey(k) {
+  if (k === 'KeyW' || k === 'ArrowUp') { game.selRow = (game.selRow + 3) % 4; showSelect(); }
+  else if (k === 'KeyS' || k === 'ArrowDown') { game.selRow = (game.selRow + 1) % 4; showSelect(); }
+  else if ((k === 'KeyA' || k === 'ArrowLeft') && game.selRow < 3) selChange(game.selRow, -1);
+  else if ((k === 'KeyD' || k === 'ArrowRight') && game.selRow < 3) selChange(game.selRow, 1);
+  else if (k === 'Enter' || (k === 'Space' && game.selRow === 3)) newGame();
+}
+
+// ---------------- NAME BAR ----------------
+let nameBarT = 0, lastHuman = null;
+function showNameBar(p, tag = '', dur = 2.2) {
+  if (!p || !p.last || game.state === 'title') return;
+  const T = TEAMS[game.teamIdx[p.team]], nb = $('nbTeam'), tg = $('nbTag');
+  nb.textContent = T.id; nb.style.background = hex(T.colors.jersey); nb.style.color = textOn(T.colors.jersey);
+  $('nbNum').textContent = '#' + p.num;
+  $('nbName').textContent = (p.first + ' ' + p.last).toUpperCase();
+  tg.textContent = tag; tg.style.display = tag ? '' : 'none';
+  $('nameBar').classList.add('show'); nameBarT = dur;
+}
+function updateNameBar(dt) {
+  if (game.state === 'title' || game.state === 'over') { $('nameBar').classList.remove('show'); nameBarT = 0; return; }
+  if ((game.state === 'play' || game.state === 'faceoff') && game.human && game.human !== lastHuman) {
+    lastHuman = game.human; showNameBar(game.human, POS_NAMES[game.human.pos] || '', 2.2);
+  }
+  if (nameBarT > 0) { nameBarT -= dt; if (nameBarT <= 0) $('nameBar').classList.remove('show'); }
+}
 function showTitle() {
   showOverlay(`<h1>RINK<br>WRECKERS</h1><p class="sub">3-ON-3 ARCADE HOCKEY</p>
     <table class="controls">
@@ -1286,7 +1495,7 @@ function showTitle() {
       <tr><td>J</td><td>Pass · Switch player without the puck</td></tr>
       <tr><td>K</td><td>Turbo (turbo + check = huge hit)</td></tr>
     </table>
-    <p class="blink">PRESS ENTER / TAP TO START</p>
+    <p class="blink">PRESS ENTER / TAP TO PICK YOUR TEAM</p>
     <p class="foot">P pause · M mute · 3 big hits or goals in a row = ON FIRE</p>
     <p class="foot" id="loadNote">${RIG.ready ? 'Players &amp; animations: Quaternius (CC0)' : RIG.failed ? 'Using simple players — 3D models load when the game runs from a web server (e.g. GitHub Pages)' : 'Loading 3D players…'}</p>`);
 }
@@ -1306,8 +1515,12 @@ function setHud(id, prop, val) { const key = id + prop; if (hudCache[key] === va
 function updateHUD() {
   setHud('hud', 'opacity', game.state === 'title' ? '0' : '1');
   setHud('scoreH', 'text', String(game.score[0])); setHud('scoreA', 'text', String(game.score[1]));
+  const TH = TEAMS[game.teamIdx[0]], TA = TEAMS[game.teamIdx[1]];
+  setHud('teamH', 'text', TH.id); setHud('teamH', 'background', hex(TH.colors.jersey)); setHud('teamH', 'color', textOn(TH.colors.jersey));
+  setHud('teamA', 'text', TA.id); setHud('teamA', 'background', hex(TA.colors.jersey)); setHud('teamA', 'color', textOn(TA.colors.jersey));
   const c = Math.ceil(game.clock);
-  setHud('clock', 'text', game.overtime ? 'OT' : `${(c / 60) | 0}:${String(c % 60).padStart(2, '0')}`);
+  setHud('clockT', 'text', game.overtime ? 'OT' : `${(c / 60) | 0}:${String(c % 60).padStart(2, '0')}`);
+  setHud('period', 'text', game.overtime ? 'SUDDEN DEATH' : PERIOD_NAMES[game.period - 1] + ' PERIOD');
   const h = game.human;
   setHud('turboBar', 'width', ((h ? h.turbo : 1) * 100).toFixed(0) + '%');
   setHud('chargeWrap', 'opacity', h && h.charging ? '1' : '0');
@@ -1392,6 +1605,7 @@ function attachRigs() {
   // fixed seeds → every player keeps the same face/beard/stick each game (change the numbers to reshuffle)
   for (const s of allSkaters) { s.rig = new RigPlayer(TEAM_COLORS[s.team], false, makeLook(s.team * 3 + s.idx + 2, false)); scene.add(s.rig.root); s.mesh.visible = false; }
   for (const g of goalies) { g.rig = new RigPlayer(TEAM_COLORS[g.team], true, makeLook(20 + g.team, true)); scene.add(g.rig.root); g.mesh.visible = false; }
+  applyTeams();
 }
 
 function syncVisuals(dt) {
@@ -1440,10 +1654,11 @@ function loop(now) {
       case 'title': updateLive(dt, false); break;
       case 'faceoff': if (game.stateT > 1.3) startPlay(); break;
       case 'play': updateLive(dt, true); break;
-      case 'goal': updateGlide(dt); if (game.stateT > 2.6) { if (game.overtime || game.clock <= 0) endGame(); else resetFaceoff(false); } break;
+      case 'goal': updateGlide(dt); if (game.stateT > 2.6) { if (game.overtime) endGame(); else resetFaceoff(false); } break;
+      case 'intermission': updateGlide(dt); break;
       case 'over': updateGlide(dt); break;
     }
-    updateParticles(dt); updateMsg(dt);
+    updateParticles(dt); updateMsg(dt); updateNameBar(dt);
   }
   syncVisuals(dt); updateCamera(dt); updateHUD();
   for (const n of ACTS) latch[n] = false;
@@ -1451,6 +1666,7 @@ function loop(now) {
 }
 
 onResize();
+applyTeams();
 resetFaceoff(true);   // AI-vs-AI attract mode behind the title screen
 loadRig(() => { attachRigs(); const n = $('loadNote'); if (n) n.innerHTML = 'Players &amp; animations: Quaternius (CC0)'; },
         () => { const n = $('loadNote'); if (n) n.textContent = 'Using simple players — 3D models load when the game runs from a web server (e.g. GitHub Pages)'; });
