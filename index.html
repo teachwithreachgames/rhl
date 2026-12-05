@@ -144,6 +144,14 @@
   #chargeBar{width:0;background:linear-gradient(90deg,#4cc9ff,#fff)!important}
   .meter.thin{height:8px}#energyBar{background:#3ddc84!important}
   #tiredTag{color:#ff5a5a}
+  #lbTop,#lbBot{position:absolute;left:0;right:0;height:0;background:#000;transition:height .35s}#lbTop{top:0}#lbBot{bottom:0}
+  body.replaying #lbTop,body.replaying #lbBot{height:9vh}
+  body.replaying #scoreboard,body.replaying #meters{opacity:0}
+  body.replaying #nameBar{top:auto;bottom:calc(9vh + 18px)}
+  #replayTag{position:absolute;top:calc(9vh + 12px);right:16px;display:none;align-items:center;gap:8px;font-size:18px;letter-spacing:2px;text-shadow:0 2px 0 #000}
+  #replayTag i{width:12px;height:12px;border-radius:50%;background:#ff2a2a;animation:blink 1s steps(2) infinite}
+  #replayTag small{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:0;color:#fffa}
+  body.replaying #replayTag{display:flex}
   #msg{position:absolute;top:32%;left:0;right:0;text-align:center;font-size:clamp(36px,9vw,96px);
     color:#ffd000;text-shadow:0 5px 0 #b33a00,0 10px 18px #000;opacity:0;font-style:italic}
   #msg.show{animation:pop 1.3s ease-out forwards}
@@ -199,6 +207,8 @@
     <div id="chargeWrap"><div class="label">SHOT POWER</div><div class="meter"><div id="chargeBar"></div></div></div>
   </div>
   <div id="msg"></div>
+  <div id="lbTop"></div><div id="lbBot"></div>
+  <div id="replayTag"><i></i>REPLAY <small>SPACE / TAP TO SKIP</small></div>
 </div>
 
 <div id="overlay"></div>
@@ -231,8 +241,8 @@ const CFG = {
   PUCK_R: 0.2, SK_R: 0.6, GOALIE_R: 0.8, GOALIE_SAVE_R: 0.82, GOALIE_BODY: 0.33,   // SAVE_R = half-width of the blocking body, BODY = its thickness
   MAX_SPD: 7, TURBO_SPD: 10,        // skating speeds (lower = slower, more controlled game)
   GOALIE_SPD: 5.2, GOALIE_REACT: 7.5, FIVE_HOLE: 0.1,
-  GOALIE_PASS_LAG: 0.4,             // goalie speed multiplier while a pass is travelling (lower = one-timers score more)   // lower = leakier goalies
-  AI_CHECK_RATE: 0.7,               // checks/sec when AI is close to the carrier
+  GOALIE_PASS_LAG: 0.55,             // goalie speed multiplier while a pass is travelling (lower = one-timers score more)   // lower = leakier goalies
+  AI_CHECK_RATE: 0.5,               // checks/sec when AI is close to the carrier
   AI_POKE_RATE: 1.0,                // steals/sec when a stick is on the puck
   SOLID_HIT: 7, BIG_HIT: 12,
   TURBO_TIRE: 0.02,                 // energy lost per second of turbo (players rest on the bench between periods/games)      // hit tiers: below SOLID = bump, above BIG = launch
@@ -274,9 +284,10 @@ const TEAMS = [
 ];
 // difficulty mostly changes the CPU team (team 1)
 const DIFFS = {
-  EASY:   { cpuSpd: 0.95, check: 0.35, poke: 0.55, cpuGoalie: 0.82, myGoalie: 1.12, aim: 0.85 },
-  NORMAL: { cpuSpd: 1.0,  check: 0.7, poke: 1.0,  cpuGoalie: 1.0,  myGoalie: 1.0,  aim: 0.5 },
-  HARD:   { cpuSpd: 1.04, check: 1.1, poke: 1.45, cpuGoalie: 1.14, myGoalie: 0.94, aim: 0.28 },
+  // think = seconds between CPU decisions (lower = quicker reads) · smart = 0–1 how well they position and pick passes
+  EASY:   { cpuSpd: 0.95, check: 0.25, poke: 0.55, cpuGoalie: 0.82, myGoalie: 1.12, aim: 0.85, think: 0.5,  smart: 0.55 },
+  NORMAL: { cpuSpd: 1.0,  check: 0.5, poke: 1.0,  cpuGoalie: 1.0,  myGoalie: 1.0,  aim: 0.5,  think: 0.28, smart: 0.8 },
+  HARD:   { cpuSpd: 1.04, check: 0.8, poke: 1.45, cpuGoalie: 1.14, myGoalie: 0.94, aim: 0.28, think: 0.14, smart: 1 },
 };
 const DIFF_NAMES = ['EASY', 'NORMAL', 'HARD'];
 const PERIOD_NAMES = ['1ST', '2ND', '3RD'];
@@ -796,8 +807,13 @@ class RigPlayer {
     const field = layer, nameField = layer + 'Name';
     if (this[nameField] === name && !opts.restart) return this[field];
     const clip = RIG.clips[name]; if (!clip) return null;
-    const act = this.mixer.clipAction(clip);
-    act.reset(); act.enabled = true;
+    const act = this.mixer.clipAction(clip), prev = this[field];
+    const live = act.isRunning() && act.getEffectiveWeight() > 0.05;       // still fading out: pick it back up, don't restart it
+    if (!live || opts.restart || opts.once) {
+      act.reset();
+      if (layer === 'lo' && prev && prev !== act && !opts.once) act.time = (prev.time / prev.getClip().duration % 1) * clip.duration;   // carry the stride on
+    }
+    act.enabled = true; act.stopFading();
     act.setLoop(opts.once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
     act.clampWhenFinished = !!opts.once;
     act.timeScale = opts.speed || 1;
@@ -1003,11 +1019,12 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') { sfx.toggleMute(); return; }
   if (game.menu === 'select') { selectKey(e.code); return; }
   if (game.menu) { if (!e.repeat) menuKey(e.code); return; }
+  if (!e.repeat && ['Space', 'Enter', 'KeyJ'].includes(e.code)) skipReplay();
   if (!e.repeat && KEYMAP[e.code]) latch[KEYMAP[e.code]] = true;
   keys[e.code] = true;
   if (e.code === 'Enter' && game.state === 'over' && game.mode === 'quick') showSelect();
   if (e.code === 'Enter' && game.state === 'intermission' && game.stateT > 0.6) nextPeriod();
-  if ((e.code === 'KeyP' || e.code === 'Escape') && ['play', 'faceoff', 'goal'].includes(game.state)) togglePause();
+  if ((e.code === 'KeyP' || e.code === 'Escape') && ['play', 'faceoff', 'goal', 'replay'].includes(game.state)) togglePause();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -1159,7 +1176,8 @@ function doHit(a, b) {
   const fx = Math.cos(a.facing), fz = Math.sin(a.facing);
   let rx = b.x - a.x, rz = b.z - a.z; const rl = Math.hypot(rx, rz) || 1e-3; rx /= rl; rz /= rl;
   if (rx * fx + rz * fz < 0.15) return false;
-  let power = Math.max(0, (a.vx - b.vx) * fx + (a.vz - b.vz) * fz) * 0.7 + 2;
+  const av = a.vx * fx + a.vz * fz, bv = b.vx * fx + b.vz * fz;
+  let power = Math.max(0, av - (bv < 0 ? bv * 0.5 : bv)) * 0.7 + 2;     // skating into the hitter only counts half
   power *= a.chkMul / b.chkRes;          // checking ratings
   if (a.turboCheck) power *= 1.35;
   if (a.fire > 0) power *= 1.2;
@@ -1426,18 +1444,79 @@ function updateGoalie(g, dt) {
 }
 
 // ---------------- AI ----------------
-function computeChasers() {
-  for (let t = 0; t < 2; t++) {
-    const target = puck.owner && !puck.owner.isGoalie ? puck.owner : puck;
-    let best = null, bd = 1e9;
-    for (const s of teams[t]) {
-      if (s === game.human || s.stun > 0 || puck.owner === s) continue;
-      const d = dist(s, target); if (d < bd) { bd = d; best = s; }
-    }
-    if (t === 0 && game.human) { const hd = dist(game.human, target); if (hd < bd && hd < 9) best = null; }
-    chaser[t] = best;
-  }
+// ---------------- AI: team tactics ----------------
+// Every team re-reads the play a few times a second and hands out roles:
+//   attacking  → carrier · SLOT (weak-side scorer) · HIGH (point man / safety)
+//   defending  → PRESS (the carrier, from the goal side) · COVER (mark a man, goal-side, in the passing lane) ×2
+//   loose puck → CHASE (intercept) · SUPPORT · SAFETY
+// A human player keeps playing whatever they like; the CPU teammates fill the other roles around them.
+const aiTeam = [{ t: 0, phase: '' }, { t: 0, phase: '' }];
+const iqOf = t => t === 1 ? game.diff : DIFFS.NORMAL;
+const ownNetX = t => -atkDir(t) * CFG.GOAL_X;
+function permute(a) { if (a.length < 2) return [a]; const out = []; a.forEach((x, i) => permute(a.filter((_, j) => j !== i)).forEach(p => out.push([x, ...p]))); return out; }
+const PERMS3 = permute([0, 1, 2]);
+function goalSide(o, t, k) {          // a point k units from o toward our own net
+  const nx = ownNetX(t), dx = nx - o.x, dz = -o.z, l = Math.hypot(dx, dz) || 1;
+  return { x: o.x + dx / l * k, z: o.z + dz / l * k };
 }
+// where the chaser can actually reach the moving puck first
+function interceptPoint(s) {
+  const sp = CFG.MAX_SPD * s.spdMul * 0.9;
+  let px = puck.x, pz = puck.z, vx = puck.vx, vz = puck.vz;
+  for (let t = 0.1; t <= 2.0; t += 0.1) {
+    const f = Math.exp(-0.5 * 0.1); vx *= f; vz *= f; px += vx * 0.1; pz += vz * 0.1;
+    px = clamp(px, -CFG.HX + 1, CFG.HX - 1); pz = clamp(pz, -CFG.HZ + 1, CFG.HZ - 1);
+    if (Math.hypot(px - s.x, pz - s.z) <= sp * t) return { x: px, z: pz };
+  }
+  return { x: px, z: pz };
+}
+const puckHolder = () => puck.owner || puck.passTo || null;    // a pass on its way counts as the receiver's puck
+function roleAnchors(t, phase) {
+  const atk = atkDir(t), goalX = atk * CFG.GOAL_X, ownX = -goalX, o = puckHolder();
+  if (phase === 'off') {
+    const cz = o && !o.isGoalie ? o.z : 0;
+    return [{ role: 'slot', x: goalX - atk * 6, z: (cz > 0 ? -1 : 1) * 3.2 }, { role: 'high', x: atk * 9.5, z: -cz * 0.3 }]
+      .concat(o && !o.isGoalie ? [] : [{ role: 'high2', x: o ? o.x + atk * 10 : 0, z: 6 }]);
+  }
+  if (phase === 'def') {
+    const others = teams[1 - t].filter(x => x !== o).sort((a, b) => Math.abs(a.x - ownX) - Math.abs(b.x - ownX));
+    const A = [{ role: 'press', x: o.x, z: o.z }];
+    if (o.isGoalie) A[0] = { role: 'press', x: goalX - atk * 7, z: 0 };
+    for (const m of others.slice(0, 2)) { const g = goalSide(m, t, 1.8); A.push({ role: 'cover', x: g.x, z: g.z, mark: m }); }
+    return A.slice(0, 3);
+  }
+  return [{ role: 'chase', x: puck.x, z: puck.z }, { role: 'support', x: lerp(puck.x, ownX, 0.25), z: puck.z * 0.5 },
+          { role: 'safety', x: clamp(puck.x - atk * 8, -20, 20), z: puck.z * 0.3 }];
+}
+function assignRoles(t, dt) {
+  const A = aiTeam[t], o = puckHolder();
+  const phase = !o ? 'loose' : o.team === t ? 'off' : 'def';
+  A.t -= dt;
+  if (A.t > 0 && phase === A.phase && !(phase === 'off' && o && !o.isGoalie && o.role !== 'carry')) return;
+  A.t = iqOf(t).think; A.phase = phase;
+  const sk = teams[t], free = sk.filter(s => !(phase === 'off' && s === o));
+  if (phase === 'off' && o && !o.isGoalie) o.role = 'carry';
+  const anchors = roleAnchors(t, phase);
+  // try every way of handing out the roles and keep the cheapest (distance; sticky; the human's choice counts most)
+  let best = null, bc = 1e9;
+  for (const p of PERMS3) {
+    if (p.slice(0, free.length).some(i => i >= anchors.length)) continue;
+    let c = 0;
+    free.forEach((s, k) => {
+      const a = anchors[p[k]]; let d = Math.hypot(s.x - a.x, s.z - a.z);
+      if (s.stun > 0) d += a.role === 'press' || a.role === 'chase' ? 30 : 4;
+      if (s.role === a.role && (a.mark ? s.mark === a.mark : true)) d -= 3;
+      if (t === 0 && s === game.human) d *= 3;
+      if (a.role === 'high' && s.pos === 'D') d -= 2;
+      c += d;
+    });
+    if (c < bc) { bc = c; best = p; }
+  }
+  if (best) free.forEach((s, k) => { const a = anchors[best[k]]; s.role = a.role; s.mark = a.mark || null; });
+  chaser[t] = sk.find(s => s.role === 'press' || s.role === 'chase') || null;
+}
+function computeChasers(dt = 1 / 60) { assignRoles(0, dt); assignRoles(1, dt); }
+
 function steerTo(s, tx, tz) {
   tx = clamp(tx, -CFG.HX + 1.2, CFG.HX - 1.2); tz = clamp(tz, -CFG.HZ + 1.2, CFG.HZ - 1.2);
   for (const side of [1, -1]) {      // route around the nets
@@ -1450,62 +1529,135 @@ function steerTo(s, tx, tz) {
   const m = Math.min(1, d / 1.5);
   return { x: dx / d * m, z: dz / d * m };
 }
+// how good a shot is from (x, z) for team t: 0 (hopeless) … 1 (open, close, in front)
+function shotQuality(x, z, t, ignore) {
+  const atk = atkDir(t), goalX = atk * CFG.GOAL_X, fwd = (goalX - x) * atk;
+  if (fwd < 1.5) return 0;
+  const d = Math.hypot(goalX - x, z), ang = Math.atan2(Math.abs(z), fwd);
+  let q = clamp(1.15 - d / 13, 0, 1) * clamp(1.1 - ang / 0.95, 0, 1);
+  for (const o of teams[1 - t]) {     // bodies in the shooting lane
+    if (o === ignore || o.stun > 0) continue;
+    if (segDist(o.x, o.z, x, z, goalX, 0) < 0.8 && (goalX - o.x) * atk < fwd) q *= 0.45;
+  }
+  return q;
+}
+function segDist(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz || 1;
+  const u = clamp(((px - ax) * vx + (pz - az) * vz) / l2, 0, 1);
+  return Math.hypot(px - (ax + vx * u), pz - (az + vz * u));
+}
+function laneOpen(s, m, t) {           // nobody close to the passing line
+  for (const o of teams[1 - t]) {
+    if (o.stun > 0) continue;
+    if (segDist(o.x, o.z, s.x, s.z, m.x + m.vx * 0.3, m.z + m.vz * 0.3) < 1.15 && dist(o, m) > 0.8) return false;
+  }
+  return true;
+}
+// step a target away from nearby opponents so a supporting player is actually open
+function getOpen(s, tx, tz, t) {
+  for (const o of teams[1 - t]) {
+    const d = Math.hypot(o.x - tx, o.z - tz);
+    if (d < 2.6) { const k = (2.6 - d) / (d || 1); tx += (tx - o.x) * k; tz += (tz - o.z) * k; }
+  }
+  return { x: tx, z: tz };
+}
+
+function aiCarry(s, dt) {
+  const t = s.team, iq = iqOf(t), atk = atkDir(t), goalX = atk * CFG.GOAL_X, opps = teams[1 - t];
+  const fwd = (goalX - s.x) * atk;
+  let threat = null, td = 1e9;
+  for (const o of opps) { if (o.stun > 0) continue; const d = dist(o, s); if ((o.x - s.x) * atk > -1 && d < td) { td = d; threat = o; } }
+  // skating line: toward the slot, peeling away from whoever is in front
+  let tx = goalX - atk * 5, tz = clamp(s.z * 0.6 + s.laneBias, -5, 5);
+  if (fwd < 2) { tx = goalX - atk * 4.5; tz = s.z > 0 ? 3.5 : -3.5; }                  // below the goal line: walk out front
+  if (threat && td < 5) { const side = s.z >= threat.z ? 1 : -1; tz = s.z + side * 4 * iq.smart + (1 - iq.smart) * rand(-2, 2); }
+  s.turboHeld = fwd > 16 && s.turbo > 0.25 && (!threat || td > 3.5);
+
+  s.thinkT = (s.thinkT || 0) - dt;
+  if (s.thinkT <= 0) {
+    s.thinkT = iq.think * rand(0.7, 1.3);
+    const myQ = shotQuality(s.x, s.z, t);
+    // best pass: a teammate in a better scoring spot (one-timer!) or further up ice, with an open lane
+    let bestM = null, bv = 0;
+    for (const m of teams[t]) {
+      if (m === s || m.stun > 0) continue;
+      if (!laneOpen(s, m, t) && Math.random() < iq.smart) continue;
+      let v = shotQuality(m.x, m.z, t) * 1.3;
+      if (fwd > 30) v += clamp((m.x - s.x) * atk * 0.04, 0, 0.4);            // breakout: move it up
+      let open = 1e9; for (const o of opps) open = Math.min(open, dist(o, m)); v *= clamp(open / 3, 0.3, 1);
+      if (v > bv) { bv = v; bestM = m; }
+    }
+    const pressured = threat && td < 2.4;
+    if (myQ > 0.34 || (myQ > 0.2 && pressured)) {                                   // good look → let it go
+      if (s.shootDelay === null) s.shootDelay = rand(0.05, 0.35) / iq.smart;
+    } else if (bestM && (bv > myQ + 0.15 || (pressured && bv > 0.12) || (fwd > 30 && bv > 0.25 && pressured))) {
+      pass(s, null, bestM); return ZERO;
+    }
+  }
+  if (s.shootDelay !== null) {
+    s.shootDelay -= dt;
+    if (s.shootDelay <= 0) { s.shootDelay = null; s.facing = Math.atan2(-s.z, goalX - s.x); shoot(s, rand(0.55, 1), null); return ZERO; }
+  }
+  return steerTo(s, tx, tz);
+}
+
 function aiSkater(s, dt) {
   s.turboHeld = false;
   if (s.stun > 0) return ZERO;
-  const atk = atkDir(s.team), goalX = atk * CFG.GOAL_X, ownX = -goalX;
-  const owner = puck.owner, opps = teams[1 - s.team];
+  const t = s.team, iq = iqOf(t), atk = atkDir(t), goalX = atk * CFG.GOAL_X, ownX = -goalX;
+  const owner = puckHolder(), opps = teams[1 - t];
+  if (puck.owner === s) return aiCarry(s, dt);
+  if (owner === s) {                                   // pass on its way: keep skating into it
+    const p = interceptPoint(s), d = steerTo(s, p.x, p.z), k = Math.hypot(s.vx, s.vz) / (CFG.MAX_SPD * s.spdMul);
+    return { x: lerp(s.vx / CFG.MAX_SPD, d.x, 0.4), z: lerp(s.vz / CFG.MAX_SPD, d.z, 0.4), k };
+  }
   let tx = s.x, tz = s.z;
+  const role = s.role || 'support';
 
-  if (owner === s) {                                   // ---- carrying
-    tx = goalX - atk * 4.5; tz = clamp(s.z * 0.5 + s.laneBias, -6, 6);
-    let threat = null, td = 1e9;
-    for (const o of opps) { if (o.stun > 0) continue; const d = dist(o, s); if ((o.x - s.x) * atk > -0.5 && d < td) { td = d; threat = o; } }
-    if (threat && td < 5) tz = s.z + (s.z >= threat.z ? 4 : -4);
-    const dGoal = Math.hypot(goalX - s.x, s.z);
-    s.turboHeld = dGoal > 15 && s.turbo > 0.25 && (!threat || td > 3);
-    const fwd = (goalX - s.x) * atk;
-    if (fwd > 2.5 && dGoal < 12.5 && Math.abs(s.z) < fwd * 0.9 + 1.5) {          // only shoot from a decent angle
-      if (s.shootDelay === null) s.shootDelay = rand(0.25, 0.8);
-      s.shootDelay -= dt;
-      if (s.shootDelay <= 0) { s.shootDelay = null; s.facing = Math.atan2(-s.z, goalX - s.x); shoot(s, rand(0.5, 1), null); }
-    } else s.shootDelay = null;
-    if (puck.owner === s && threat && td < 2.8 && Math.random() < 1.6 * dt) { const m = bestPassTarget(s, null); if (m) pass(s, null, m); }
-    if (puck.owner === s && fwd < 12 && Math.random() < 0.6 * dt) {               // look for a one-timer feed
-      for (const m of teams[s.team]) {
-        if (m === s || m.stun > 0) continue;
-        const mf = (goalX - m.x) * atk, md = Math.hypot(goalX - m.x, m.z);
-        let open = 1e9; for (const o of opps) open = Math.min(open, dist(o, m));
-        if (mf > 2 && md < 10 && Math.abs(m.z) < mf * 0.9 + 1.5 && open > 2.5 && Math.abs(m.z - s.z) > 3) { pass(s, null, m); break; }
-      }
+  if (owner && owner.team === t) {                     // ---- attacking without the puck
+    const deep = owner.isGoalie || (goalX - owner.x) * atk > 30;                       // still breaking out of our end
+    if (role === 'slot') {
+      if (deep) { tx = (owner.isGoalie ? ownX : owner.x) + atk * 11; tz = (owner.z > 0 ? -1 : 1) * 6; }
+      else { tx = goalX - atk * 6; tz = (owner.z > 0 ? -1 : 1) * 3.2; }
+      const p = getOpen(s, tx, tz, t); tx = p.x; tz = p.z;
+      s.turboHeld = dist(s, { x: tx, z: tz }) > 9 && s.turbo > 0.45;
+    } else {                                           // high / high2: the point, and the safety valve
+      if (deep) { tx = (owner.isGoalie ? ownX : owner.x) + atk * (role === 'high2' ? 8 : 4); tz = (owner.z > 0 ? -1 : 1) * (role === 'high2' ? 2 : 7); }
+      else { tx = Math.abs(owner.x - goalX) > 16 ? owner.x - atk * 4 : atk * 9.5; tz = clamp(-owner.z * 0.4, -6, 6); }
+      const p = getOpen(s, tx, tz, t); tx = p.x; tz = p.z;
     }
-  } else if (owner && owner.team === s.team) {         // ---- supporting
-    tx = owner.isGoalie ? ownX + atk * 8 : clamp(owner.x + atk * 5, -CFG.GOAL_X + 2, CFG.GOAL_X - 3);
-    tz = s.laneZ; if (Math.abs(tz - owner.z) < 3) tz = owner.z > 0 ? owner.z - 6 : owner.z + 6;
   } else if (owner) {                                  // ---- defending
-    if (s === chaser[s.team]) {
-      tx = owner.x + (owner.vx || 0) * 0.35; tz = owner.z + (owner.vz || 0) * 0.35;
-      const d = dist(s, owner);
-      s.turboHeld = d > 5 && s.turbo > 0.35;
-      if (!owner.isGoalie && d < (game.hitMode === 'OFF' ? 1.4 : 2.4) && s.checkCD <= 0 && Math.random() < (s.team === 1 ? game.diff.check : CFG.AI_CHECK_RATE) * dt) {
-        s.facing = Math.atan2(owner.z - s.z, owner.x - s.x); s.turboHeld = Math.random() < 0.3; startCheck(s);
+    if (role === 'press') {
+      if (owner.isGoalie) { tx = goalX - atk * 7; tz = 0; }
+      else {
+        const gs = goalSide(owner, t, 1.1 * iq.smart);                               // come from the goal side, not from behind
+        tx = gs.x + owner.vx * 0.3; tz = gs.z + owner.vz * 0.3;
+        const d = dist(s, owner);
+        s.turboHeld = d > 5 && s.turbo > 0.35;
+        if (puck.owner === owner && d < (game.hitMode === 'OFF' ? 1.4 : 2.4) && s.checkCD <= 0 && Math.random() < (t === 1 ? game.diff.check : CFG.AI_CHECK_RATE) * dt) {
+          s.facing = Math.atan2(owner.z - s.z, owner.x - s.x); s.turboHeld = Math.random() < 0.3; startCheck(s);
+        }
       }
     } else {
-      let mark = null, md = 1e9;
-      for (const o of opps) { if (o === owner) continue; const d = dist(o, s); if (d < md) { md = d; mark = o; } }
-      if (mark) { tx = lerp(mark.x, ownX, 0.3); tz = mark.z * 0.7; } else { tx = lerp(owner.x, ownX, 0.5); tz = 0; }
+      const m = s.mark && opps.includes(s.mark) ? s.mark : opps.find(o => o !== owner);
+      if (m) {
+        const gs = goalSide(m, t, 1.8), lx = (owner.x + m.x) / 2, lz = (owner.z + m.z) / 2;   // goal side, leaning into the passing lane
+        tx = lerp(gs.x, lx, 0.25 * iq.smart); tz = lerp(gs.z, lz, 0.25 * iq.smart);
+        if (dist(s, { x: tx, z: tz }) > 7) s.turboHeld = s.turbo > 0.5;
+      } else { tx = lerp(owner.x, ownX, 0.5); tz = 0; }
     }
   } else {                                             // ---- loose puck
-    if (s === chaser[s.team]) { tx = puck.x + puck.vx * 0.2; tz = puck.z + puck.vz * 0.2; s.turboHeld = dist(s, puck) > 6 && s.turbo > 0.5; }
-    else { tx = clamp(puck.x - atk * 3, -22, 22); tz = s.laneZ; }
+    if (role === 'chase') { const p = interceptPoint(s); tx = p.x; tz = p.z; s.turboHeld = dist(s, puck) > 6 && s.turbo > 0.5; }
+    else if (role === 'support') { tx = lerp(puck.x, ownX, 0.2); tz = puck.z * 0.5 + (s.z >= puck.z ? 2.5 : -2.5); }
+    else { tx = clamp(puck.x - atk * 8, -20, 20); tz = puck.z * 0.3; }
   }
   // opportunistic hits on anyone in front — it's that kind of game
-  if (s.checkCD <= 0 && puck.owner !== s && game.hitMode !== 'OFF') {
+  if (s.checkCD <= 0 && game.hitMode !== 'OFF') {
     const fx = Math.cos(s.facing), fz = Math.sin(s.facing);
     for (const o of opps) {
       if (o.stun > 0 || o === owner) continue;
       const d = dist(o, s);
-      if (d < 1.9 && ((o.x - s.x) * fx + (o.z - s.z) * fz) / d > 0.6 && Math.random() < 0.15 * dt) { startCheck(s); break; }
+      if (d < 1.9 && ((o.x - s.x) * fx + (o.z - s.z) * fz) / d > 0.6 && Math.random() < 0.07 * dt) { startCheck(s); break; }
     }
   }
   return steerTo(s, tx, tz);
@@ -1547,6 +1699,7 @@ function humanControl(s, dt) {
 const game = { state: 'title', stateT: 0, paused: false, score: [0, 0], clock: CFG.PERIOD_LEN, overtime: false, human: null, shake: 0, goalSide: 0,
   period: 1, flip: 1, shots: [0, 0], hits: [0, 0], teamIdx: [0, 1], diffIdx: 1, diff: DIFFS.NORMAL, menu: 'main', selRow: 0,
   defs: [TEAMS[0], TEAMS[1]], mode: 'quick', hitMode: 'FULL', awayTeam: 1, youHome: true, lineup: null, energy: null, pgst: null, dressed: null };
+game.replays = 'ON'; try { if (localStorage.getItem('rhl_replays') === 'OFF') game.replays = 'OFF'; } catch (e) {}
 try { const hm = localStorage.getItem('rhl_hits'); if (['FULL', 'LIGHT', 'OFF'].includes(hm)) game.hitMode = hm; } catch (e) {}
 try { const sv = JSON.parse(localStorage.getItem('rhl_quick') || 'null'); if (sv && sv.teamIdx && sv.teamIdx[0] !== sv.teamIdx[1]) { game.teamIdx = sv.teamIdx; game.diffIdx = sv.diffIdx | 0; } } catch (e) {}
 function saveSel() { try { localStorage.setItem('rhl_quick', JSON.stringify({ teamIdx: game.teamIdx, diffIdx: game.diffIdx })); } catch (e) {} }
@@ -1641,7 +1794,7 @@ function resetPositions() {
   }
   for (const g of goalies) { g.side = -atkDir(g.team); Object.assign(g, { z: 0, trackZ: 0, hold: 0, rolled: false, passThrough: false, x: g.side * (CFG.GOAL_X - 0.8) }); g.trackX = g.x; g.face = [-g.side, 0]; }
   Object.assign(puck, { x: 0, z: 0, vx: 0, vz: 0, owner: null, lastTouch: null, fireTrail: 0 });
-  game.goalSide = 0;
+  game.goalSide = 0; if (typeof clearReplay === 'function') clearReplay();
 }
 function resetFaceoff(attract) {
   resetPositions();
@@ -1665,7 +1818,7 @@ function newGame() {
 function goalScored(team, side) {
   if (game.state === 'title') { resetFaceoff(true); return; }
   if (game.state !== 'play') return;
-  game.score[team]++; game.goalSide = side;
+  game.score[team]++; game.goalSide = side; REPLAY.goalT = REPLAY.t;
   const fiveHole = goalies.find(g => g.side === side).passThrough;
   if (puck.owner) puck.owner = null;
   const scorer = puck.lastTouch && puck.lastTouch.team === team ? puck.lastTouch : null;
@@ -1723,7 +1876,7 @@ function togglePause() {
 }
 
 function updateLive(dt, live) {
-  computeChasers();
+  computeChasers(dt);
   for (const s of allSkaters) {
     const mv = live && s === game.human ? humanControl(s, dt) : aiSkater(s, dt);
     stepSkater(s, mv.x, mv.z, dt);
@@ -1954,6 +2107,7 @@ function menuAct(a, d) {
   switch (a) {
     case 'main': showMainMenu(); break;
     case 'hits': { const o = ['FULL', 'LIGHT', 'OFF']; game.hitMode = o[(o.indexOf(game.hitMode) + 1) % 3]; try { localStorage.setItem('rhl_hits', game.hitMode); } catch (e) {} showMainMenu(); RHL.focus = 2; markFocus(); break; }
+    case 'replays': game.replays = game.replays === 'ON' ? 'OFF' : 'ON'; try { localStorage.setItem('rhl_replays', game.replays); } catch (e) {} showMainMenu(); RHL.focus = 3; markFocus(); break;
     case 'quick': showSelect(); break;
     case 'season': RHL.confirmDel = -1; showSlots(); break;
     case 'sdiff': RHL.diffIdx = (RHL.diffIdx + 1) % 3; showSlots(); break;
@@ -2017,7 +2171,8 @@ function showMainMenu() {
   game.mode = 'quick'; game.paused = false;
   showMenu('main', `<div class="mwrap"><h1 class="rhl">RHL</h1><p class="sub">REC HOCKEY LEAGUE · 3-ON-3</p>
     <div class="mlist"><button class="mbtn big" data-act="season">SEASON MODE</button><button class="mbtn big" data-act="quick">QUICK GAME</button>
-      <button class="mbtn" data-act="hits">HITTING: ${HIT_LABEL[game.hitMode]}</button></div>
+      <button class="mbtn" data-act="hits">HITTING: ${HIT_LABEL[game.hitMode]}</button>
+      <button class="mbtn" data-act="replays">GOAL REPLAYS: ${game.replays}</button></div>
     <table class="controls">
       <tr><td>WASD / ARROWS</td><td>Skate</td></tr>
       <tr><td>SPACE</td><td>Shoot (hold to power up) · Check without the puck (poke check if hitting is off)</td></tr>
@@ -2449,6 +2604,63 @@ function updateHUD() {
   setHud('chargeBar', 'width', ((h && h.charging ? h.charge : 0) * 100).toFixed(0) + '%');
 }
 
+// ---------------- GOAL REPLAYS ----------------
+// Every frame of live play is recorded (last ~6 s). After a goal the build-up plays back from a low
+// corner camera, slowing down as the puck goes in. SPACE / J / ENTER / tap skips it.
+const REC_FIELDS = ['x', 'z', 'vx', 'vz', 'facing', 'stun', 'flying', 'knockdown', 'hitId', 'checkT', 'turboOn', 'charging', 'charge', 'swingT', 'swingBig', 'fire', 'inputMag'];
+const REPLAY = { buf: [], t: 0, i: 0, clock: 0, start: 0, goalT: 0, end: 0, side: 0, saved: null, skip: false, speed: 1 };
+function snapFrame(t) {
+  return { t, sk: allSkaters.map(s => REC_FIELDS.map(k => s[k])),
+    g: goalies.map(g => [g.x, g.z, g.face ? g.face[0] : -g.side, g.face ? g.face[1] : 0, g.saveAnim]),
+    p: [puck.x, puck.z, puck.vx, puck.vz, puck.owner, puck.fireTrail] };
+}
+function recordFrame(dt) {
+  REPLAY.t += dt; REPLAY.buf.push(snapFrame(REPLAY.t));
+  while (REPLAY.buf.length > 2 && REPLAY.buf[0].t < REPLAY.t - 6) REPLAY.buf.shift();     // keep the last 6 seconds
+}
+function clearReplay() { REPLAY.buf.length = 0; REPLAY.t = 0; }
+function applyFrame(f) {
+  allSkaters.forEach((s, i) => REC_FIELDS.forEach((k, j) => { s[k] = f.sk[i][j]; }));
+  goalies.forEach((g, i) => { const v = f.g[i]; g.x = v[0]; g.z = v[1]; g.face = [v[2], v[3]]; g.saveAnim = v[4]; });
+  [puck.x, puck.z, puck.vx, puck.vz, puck.owner, puck.fireTrail] = f.p;
+}
+function startReplay() {
+  const B = REPLAY.buf;
+  if (game.replays !== 'ON' || B.length < 8 || REPLAY.goalT - B[0].t < 1) return false;   // too little to show
+  REPLAY.saved = snapFrame(REPLAY.t);
+  REPLAY.start = Math.max(B[0].t, REPLAY.goalT - 3.4); REPLAY.end = Math.min(B[B.length - 1].t, REPLAY.goalT + 0.9);
+  REPLAY.clock = REPLAY.start; REPLAY.i = 0; REPLAY.skip = false; REPLAY.side = game.goalSide;
+  for (const s of allSkaters) s.hitSeen = s.hitId;            // don't replay old knockdowns from the start
+  setState('replay'); REPLAY.at = performance.now(); applyFrame(B[0]); stepReplay(0);
+  camLook.set(puck.x, 0, puck.z); REPLAY.cut = true;
+  document.body.classList.add('replaying');
+  if (game.scorer) showNameBar(game.scorer, 'GOAL', 4.5);
+  return true;
+}
+function stepReplay(dt) {
+  const R = REPLAY, B = R.buf;
+  if (R.skip) { endReplay(); return 0; }
+  const until = R.goalT - R.clock;
+  R.speed = until > 1.1 ? 1 : until > -0.5 ? 0.42 : 0.75;     // slow-mo for the finish
+  R.clock += dt * R.speed;
+  while (R.i < B.length - 1 && B[R.i + 1].t <= R.clock) R.i++;
+  while (R.i > 0 && B[R.i].t > R.clock) R.i--;
+  applyFrame(B[R.i]);
+  game.goalSide = R.clock >= R.goalT ? R.side : 0;            // goal light comes on when it goes in
+  if (R.clock >= R.goalT && !R.hornDone) { R.hornDone = true; sfx.horn(); }
+  if (R.clock >= R.end) endReplay();
+  return R.speed;
+}
+function endReplay() {
+  if (game.state !== 'replay') return;
+  applyFrame(REPLAY.saved); game.goalSide = REPLAY.side; REPLAY.hornDone = false;
+  document.body.classList.remove('replaying');
+  if (game.overtime) endGame(); else resetFaceoff(false);
+}
+const skipReplay = () => { if (game.state === 'replay' && performance.now() - REPLAY.at > 300) REPLAY.skip = true; };
+renderer.domElement.addEventListener('pointerdown', skipReplay);
+document.querySelectorAll('#btns button').forEach(b => b.addEventListener('pointerdown', skipReplay));
+
 // ---------------- RENDER SYNC ----------------
 let time = 0;
 function syncSkater(s, dt) {
@@ -2476,6 +2688,20 @@ function syncGoalie(g, dt) {
 }
 // ---- rigged-model sync ----
 const _tv = new THREE.Vector3(), _tv2 = new THREE.Vector3();
+// Choose the leg animation with a dead zone around each switch point and a minimum time in each state,
+// so speed/input hovering at a threshold can't flip the legs back and forth every frame.
+function pickLoco(s, sp, dt) {
+  const cur = s.loco || 'Idle_Loop', inp = s.inputMag || 0;
+  s.locoHold = Math.max(0, (s.locoHold || 0) - dt);
+  s.coastT = inp < 0.15 && !s.turboOn ? (s.coastT || 0) + dt : 0;                // let go of the stick for a moment → glide
+  let want;
+  if (sp < (cur === 'Idle_Loop' ? 1.4 : 0.7)) want = 'Idle_Loop';
+  else if (s.coastT > 0.25 || (cur === 'Idle_Loop' && sp > 1 && inp < 0.35 && !s.turboOn)) want = 'Idle_Loop';   // gliding
+  else if (s.turboOn || sp > (cur === 'Sprint_Loop' ? 7.4 : 8.8)) want = 'Sprint_Loop';
+  else want = 'Jog_Fwd_Loop';
+  if (want !== cur && s.locoHold <= 0) { s.loco = want; s.locoHold = 0.35; }
+  return s.loco || want;
+}
 function syncRigSkater(s, dt) {
   const r = s.rig;
   r.root.position.set(s.x, s.flying > 0 ? Math.sin(s.flying / 0.9 * Math.PI) * 0.55 : 0, s.z);
@@ -2493,8 +2719,7 @@ function syncRigSkater(s, dt) {
   } else {
     s.knockdown = false;
     const e = game.energy && s.ri != null ? game.energy[s.team][s.ri] : 1, tired = e < 0.35;
-    const glide = sp > 1.0 && (s.inputMag || 0) < 0.2 && !s.turboOn;          // coasting: no stride
-    const loco = sp < 1.0 || glide ? 'Idle_Loop' : (s.turboOn || sp > 8.2) ? 'Sprint_Loop' : 'Jog_Fwd_Loop';
+    const loco = pickLoco(s, sp, dt), glide = loco === 'Idle_Loop' && sp > 1.0;
     let k = loco === 'Idle_Loop' ? 1 : loco === 'Sprint_Loop' ? clamp(sp / 10, 0.6, 1.1) : clamp(sp / 7.8, 0.4, 0.92);
     if (tired) k *= 0.85;
     r.playLayers(loco, 'Pistol_Aim_Down', k);
@@ -2543,7 +2768,7 @@ function syncVisuals(dt) {
   for (const s of allSkaters) syncSkater(s, dt);
   for (const g of goalies) syncGoalie(g, dt);
   puckMesh.position.set(puck.x, 0.05, puck.z);
-  const h = game.human, showH = h && game.state !== 'title' && game.state !== 'over';
+  const h = game.human, showH = h && !['title', 'over', 'replay'].includes(game.state);
   humanRing.visible = humanArrow.visible = !!showH;
   if (showH) {
     humanRing.position.set(h.x, 0.04, h.z);
@@ -2563,7 +2788,18 @@ function syncVisuals(dt) {
 }
 const camPos = new THREE.Vector3(0, 17, 22), camLook = new THREE.Vector3(0, 0, 0);
 function updateCamera(dt) {
-  const portrait = camera.aspect < 1;
+  const portrait = camera.aspect < 1, baseFov = portrait ? 62 : 45;
+  if (game.state === 'replay') {          // low broadcast angle from the corner of the net that got scored on
+    const side = REPLAY.side || 1, k = REPLAY.cut ? 1 : 1 - Math.exp(-5 * dt); REPLAY.cut = false;
+    const px = puck.x, pz = puck.z, near = clamp(1 - Math.abs(side * CFG.GOAL_X - px) / 30, 0, 1);
+    camLook.x = lerp(camLook.x, px, k); camLook.z = lerp(camLook.z, pz, k); camLook.y = 0.4;
+    camera.position.set(side * (CFG.GOAL_X + 1.5), 2.6 + (1 - near) * 1.6, portrait ? 10.5 : 8.5);
+    const fov = (portrait ? 68 : 50) - near * 12;
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    camera.lookAt(camLook); return;
+  }
+  camLook.y = 0;
+  if (camera.fov !== baseFov) { camera.fov = baseFov; camera.updateProjectionMatrix(); }
   const focus = puck.owner && !puck.owner.isGoalie ? puck.owner : puck;
   const fx = clamp(focus.x, -(portrait ? 24 : 15), portrait ? 24 : 15), fz = clamp(focus.z * 0.3, -3, 3);
   const k = 1 - Math.exp(-4 * dt);
@@ -2586,20 +2822,22 @@ function loop(now) {
   requestAnimationFrame(loop);
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) return; if (dt > 0.05) dt = 0.05;
-  time += dt;
+  time += dt; let visDt = dt;
   if (!game.paused) {
     game.stateT += dt;
     switch (game.state) {
       case 'title': updateLive(dt, false); break;
       case 'faceoff': if (game.stateT > 1.3) startPlay(); break;
-      case 'play': updateLive(dt, true); break;
-      case 'goal': updateGlide(dt); if (game.stateT > 2.6) { if (game.overtime) endGame(); else resetFaceoff(false); } break;
+      case 'play': updateLive(dt, true); if (game.state === 'play' || game.state === 'goal') recordFrame(dt); break;
+      case 'goal': updateGlide(dt); if (game.stateT < 0.9) recordFrame(dt);
+        if (game.stateT > 2.0 && !startReplay() && game.stateT > 2.6) { if (game.overtime) endGame(); else resetFaceoff(false); } break;
+      case 'replay': visDt = dt * stepReplay(dt); break;
       case 'intermission': updateGlide(dt); break;
       case 'over': updateGlide(dt); break;
     }
     updateParticles(dt); updateMsg(dt); updateNameBar(dt);
   }
-  syncVisuals(dt); updateCamera(dt); updateHUD();
+  syncVisuals(visDt); updateCamera(dt); updateHUD();
   for (const n of ACTS) latch[n] = false;
   if (game.menu === 'editor' && PV.r) updatePreview(dt); else renderer.render(scene, camera);
 }
