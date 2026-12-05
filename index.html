@@ -107,9 +107,9 @@ const CFG = {
   HX: 30, HZ: 13, CR: 7,            // rink half-length, half-width, corner radius
   GOAL_X: 26, GOAL_HW: 2, NET_D: 1.8,
   GAME_LEN: 180,                    // seconds
-  PUCK_R: 0.2, SK_R: 0.6, GOALIE_R: 0.8,
+  PUCK_R: 0.2, SK_R: 0.6, GOALIE_R: 0.8, GOALIE_SAVE_R: 0.62,   // body blocks skaters; save radius blocks pucks
   MAX_SPD: 9, TURBO_SPD: 13.5,
-  GOALIE_SPD: 5, GOALIE_REACT: 7, FIVE_HOLE: 0.12,
+  GOALIE_SPD: 4.3, GOALIE_REACT: 6, FIVE_HOLE: 0.12,   // lower = leakier goalies
   AI_CHECK_RATE: 2.6,               // checks/sec when AI is close to the carrier
   AI_POKE_RATE: 1.0,                // steals/sec when a stick is on the puck
   BIG_HIT: 13,                      // hit power that counts as a "big hit"
@@ -167,6 +167,8 @@ const sfx = {
   board(i) { this.noise(0.22, 'lowpass', 420, Math.min(0.7, 0.1 + i / 25)); },
   glass() { this.noise(0.6, 'highpass', 2500, 0.55); this.tone(2200, 0.4, 'triangle', 0.08, 700); this.hit(15); },
   save() { this.noise(0.12, 'lowpass', 900, 0.45); },
+  post() { this.tone(1900, 0.5, 'triangle', 0.18, 1700); this.tone(2650, 0.35, 'sine', 0.08); },
+  tick() { this.tone(1400, 0.05, 'square', 0.05); },
   whistle() { this.tone(2900, 0.35, 'sine', 0.12, 2700); },
   horn() { for (const f of [155, 196, 233]) this.tone(f, 1.8, 'sawtooth', 0.07); },
 };
@@ -390,8 +392,9 @@ function loadRig(onReady, onFail) {
   if (!THREE.GLTFLoader || !THREE.SkeletonUtils) { RIG.failed = true; onFail && onFail('loader missing'); return; }
   const loader = new THREE.GLTFLoader();
   const get = url => new Promise((res, rej) => loader.load(url, res, undefined, rej));
-  Promise.all([get('assets/player.glb'), get('assets/anims.glb')]).then(([p, a]) => {
+  Promise.all([get('assets/player.glb'), get('assets/anims.glb'), get('assets/beard.glb').catch(() => null)]).then(([p, a, b]) => {
     RIG.scene = p.scene;
+    if (b) b.scene.traverse(o => { if (o.isMesh && !RIG.beard) RIG.beard = o; });
     for (const c of a.animations) {
       RIG.clips[c.name] = c;
       RIG.clips[c.name + '_lo'] = rigSubclip(c, RIG.LOWER, true);
@@ -408,6 +411,7 @@ function rigUniformMaterial(base, colors, goalie) {
   m.userData.u = {
     uJersey: { value: new THREE.Color(colors.jersey) }, uTrim: { value: new THREE.Color(colors.trim) },
     uPants: { value: new THREE.Color(colors.pants) }, uFire: { value: 0 }, uGoalie: { value: goalie ? 1 : 0 },
+    uSkin: { value: new THREE.Vector3(1, 1, 1) },
   };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.u);
@@ -416,14 +420,14 @@ function rigUniformMaterial(base, colors, goalie) {
       {
         float ax = abs(position.x), y = position.y, bulk = 0.0;
         if (ax > 0.70) bulk = 0.03;                                         // gloves
-        else if (y > 1.535 && ax < 0.2) bulk = 0.0;                         // neck/head
+        else if (y > 1.565 && ax < 0.2) bulk = 0.0;                         // neck/head
         else if (y > 1.0 || (ax > 0.2 && y > 1.25)) bulk = (ax < 0.32 && y > 1.28) ? 0.06 : (ax > 0.32 ? 0.03 : 0.04); // shoulders / sleeves / torso
         else if (y > 0.70) bulk = 0.05;                                     // breezers
         else if (y > 0.11) bulk = uGoalie > 0.5 ? 0.09 : 0.018;             // socks / goalie pads
         else bulk = 0.02;
         transformed += objectNormal * bulk;
       }`);
-    sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uJersey, uTrim, uPants;\nuniform float uFire, uGoalie;\n' +
+    sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uJersey, uTrim, uPants, uSkin;\nuniform float uFire, uGoalie;\n' +
       sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       {
         float ax = abs(vBind.x), y = vBind.y;
@@ -432,7 +436,7 @@ function rigUniformMaterial(base, colors, goalie) {
         vec3 col = diffuseColor.rgb; bool dressed = true;
         if (ax > 0.70) col = uPants * 0.9;                                  // gloves
         else if (ax > 0.64) col = uTrim;                                    // glove cuff
-        else if (y > 1.535 && ax < 0.2) dressed = false;                    // neck + head: skin
+        else if (y > 1.565 && ax < 0.2) dressed = false;                    // neck + head: skin
         else if (y > 1.0 || (ax > 0.2 && y > 1.25)) {                       // jersey + sleeves
           col = uJersey;
           if ((ax > 0.47 && ax < 0.53) || (y > 1.03 && y < 1.08 && ax < 0.3)) col = uTrim;
@@ -443,7 +447,7 @@ function rigUniformMaterial(base, colors, goalie) {
           if (y > 0.34 && y < 0.42) col = uGoalie > 0.5 ? uJersey : uTrim;
         }
         else col = vec3(0.07);                                              // skates
-        if (dressed) diffuseColor.rgb = col * shade;
+        if (dressed) diffuseColor.rgb = col * shade; else diffuseColor.rgb *= uSkin;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.45, 0.05), uFire * (dressed ? 0.55 : 0.2));
       }`);
   };
@@ -451,33 +455,78 @@ function rigUniformMaterial(base, colors, goalie) {
   return m;
 }
 
-function rigProps(colors, goalie) {
+// bend a blade along its length (x) so it curves like a real stick
+function bendGeo(geo, k) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, p.getZ(i) + k * x * x); }
+  geo.computeVertexNormals(); return geo;
+}
+// A hockey stick in three parts that are posed separately every frame:
+//  shaft (unit length along -y, stretched to fit), butt-end tape knob, and a curved blade lying flat on the ice.
+function buildStick(style, goalie) {
+  const group = new THREE.Group();
+  const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, metalness: 0.15 });
+  const shaftMat = mat(style.shaft), graphicMat = mat(style.graphic);
+  const tapeMat = new THREE.MeshStandardMaterial({ color: style.tape, roughness: 0.95 });
+  const w = goalie ? 0.05 : 0.034, d = goalie ? 0.03 : 0.024;
+  const shaft = new THREE.Group();
+  const sm = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), shaftMat); sm.position.y = -0.5; shaft.add(sm);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, 0.1, d * 1.05), graphicMat); band.position.y = -0.52; shaft.add(band);
+  const band2 = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, 0.025, d * 1.05), graphicMat); band2.position.y = -0.62; shaft.add(band2);
+  if (goalie) { const paddle = new THREE.Mesh(new THREE.BoxGeometry(w * 1.8, 0.26, d * 1.1), shaftMat); paddle.position.y = -0.86; shaft.add(paddle); }
+  group.add(shaft);
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.8, w * 0.72, 0.1, 10), tapeMat);
+  group.add(knob);
+  const blade = new THREE.Group();
+  const bl = goalie ? 0.42 : 0.3, bh = goalie ? 0.085 : 0.07;
+  const bg = new THREE.BoxGeometry(bl, bh, 0.014, 12, 1, 1); bg.translate(bl / 2, bh / 2, 0); bendGeo(bg, 0.55);
+  const bm = new THREE.Mesh(bg, shaftMat); blade.add(bm);
+  const tg = new THREE.BoxGeometry(bl * 0.64, bh * 0.92, 0.02, 10, 1, 1); tg.translate(bl * 0.47, bh * 0.48, 0); bendGeo(tg, 0.55);
+  blade.add(new THREE.Mesh(tg, tapeMat));
+  // short hosel rising from the heel so the shaft meets the blade cleanly
+  const hosel = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.14, d), shaftMat); hosel.position.set(0.01, 0.06, 0); blade.add(hosel);
+  group.add(blade);
+  group.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return { group, shaft, knob, blade, bladeLen: bl };
+}
+
+// Pick a varied look per player: skin tone, beard (and its colour), stick colours
+const SKIN_TONES = [[1, 1, 1], [1.16, 1.06, 1.0], [0.8, 0.68, 0.58], [0.58, 0.46, 0.38], [0.42, 0.32, 0.26]];
+const BEARD_COLORS = [0x2a1d14, 0x5a3a22, 0x141414, 0x9a5a2a, 0xc8b080, 0x3b2a1c];
+const STICK_STYLES = [
+  { shaft: 0x161618, graphic: 0xd8d8d8, tape: 0xf4f4f4 }, { shaft: 0xf0f0f0, graphic: 0x1b1b1b, tape: 0x151515 },
+  { shaft: 0x1c1c26, graphic: 0xe0b020, tape: 0xf4f4f4 }, { shaft: 0x161618, graphic: 0xc02020, tape: 0x151515 },
+];
+function makeLook(seed, goalie) {
+  const r = k => (Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1;
+  const f = k => Math.abs(r(k));
+  return {
+    skin: SKIN_TONES[Math.floor(f(1) * SKIN_TONES.length)],
+    beard: !goalie && f(2) < 0.55,
+    beardColor: BEARD_COLORS[Math.floor(f(3) * BEARD_COLORS.length)],
+    stick: goalie ? { shaft: 0x1c1c1c, graphic: 0xdddddd, tape: 0xf4f4f4 } : STICK_STYLES[Math.floor(f(4) * STICK_STYLES.length)],
+  };
+}
+
+function rigProps(colors, goalie, look) {
   const g = new THREE.Group();
   const helmMat = new THREE.MeshStandardMaterial({ color: colors.helmet, roughness: 0.35, metalness: 0.1 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.6 });
   // helmet (model space, T-pose): head top ~1.81, head centre ~ (0, 1.68, 0.0)
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), helmMat);
-  helmet.position.set(0, 1.665, -0.012); helmet.scale.set(0.95, 1, 1.12);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.06), new THREE.MeshStandardMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.5, roughness: 0.1 }));
-  visor.position.set(0, 1.69, 0.155);
+  // sits above the brows and tilts back, so the face shows (eyes are at y≈1.71 in the T-pose)
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), helmMat);
+  helmet.position.set(0, 1.705, -0.03); helmet.scale.set(0.96, 0.95, 1.1); helmet.rotation.x = -0.32;
+  // clear visor: a curved strip in front of the eyes
+  const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.152, 0.06, 18, 1, true, -Math.PI * 0.32, Math.PI * 0.64),
+    new THREE.MeshStandardMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+  visor.position.set(0, 1.715, 0.0); visor.scale.set(0.98, 1, 1.12);
   if (goalie) {
     const cage = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8, -Math.PI * 0.45, Math.PI * 0.9, Math.PI * 0.35, Math.PI * 0.5),
       new THREE.MeshBasicMaterial({ color: 0xdddddd, wireframe: true }));
     cage.position.set(0, 1.65, 0.02); g.userData.headExtras = [cage];
   } else g.userData.headExtras = [visor];
   g.userData.helmet = helmet;
-  // stick: shaft along +y from origin (grip) to blade
-  const stick = new THREE.Group();
-  const shaftLen = goalie ? 1.1 : 1.45;
-  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.035, shaftLen, 0.025), dark);
-  shaft.position.y = -shaftLen / 2; stick.add(shaft);
-  const tape = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.12, 0.035), new THREE.MeshStandardMaterial({ color: 0xf2f2f2 }));
-  tape.position.y = -0.04; stick.add(tape);
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(goalie ? 0.12 : 0.07, goalie ? 0.12 : 0.09, goalie ? 0.42 : 0.32), dark);
-  blade.position.set(0, -shaftLen + 0.02, 0.12); stick.add(blade);
-  if (goalie) { const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.45, 0.09), dark); paddle.position.set(0, -shaftLen + 0.3, 0.0); stick.add(paddle); }
-  stick.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  g.userData.stick = stick; g.userData.stickLen = shaftLen;
+  g.userData.stick = buildStick(look.stick, goalie);
   if (goalie) {
     const glove = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.07, 16), new THREE.MeshStandardMaterial({ color: colors.trim }));
     const blocker = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.36, 0.24), new THREE.MeshStandardMaterial({ color: 0xf2f2f2 }));
@@ -487,8 +536,9 @@ function rigProps(colors, goalie) {
 }
 
 class RigPlayer {
-  constructor(colors, goalie) {
+  constructor(colors, goalie, look) {
     this.goalie = !!goalie;
+    look = look || makeLook(Math.random() * 100, goalie); this.look = look;
     this.root = new THREE.Group();                 // faces +x (game convention)
     this.model = THREE.SkeletonUtils.clone(RIG.scene);
     this.model.rotation.y = Math.PI / 2;           // model faces +z → turn to +x
@@ -497,29 +547,38 @@ class RigPlayer {
     this.model.traverse(o => {
       if (o.isSkinnedMesh) {
         o.castShadow = true; o.frustumCulled = false;
-        if (/SuperHero|Body/i.test(o.name)) { o.material = rigUniformMaterial(o.material, colors, goalie); this.bodyMat = o.material; }
+        if (/SuperHero|Body/i.test(o.name)) { o.material = rigUniformMaterial(o.material, colors, goalie); this.bodyMat = o.material; this.bodyMat.userData.u.uSkin.value.set(...look.skin); }
+        else if (/Eyebrows/i.test(o.name)) { o.material = o.material.clone(); o.material.color.setHex(look.beardColor); }
       }
     });
     this.bones = {};
-    this.model.traverse(o => { if (o.isBone || o.type === 'Bone' || /^(Head|hand_r|hand_l|spine_0\d|pelvis|neck_01)$/.test(o.name)) this.bones[o.name] = o; });
+    this.model.traverse(o => { if (o.isBone || o.type === 'Bone' || /^(Head|hand_r|hand_l|spine_0\d|pelvis|neck_01|upperarm_[lr]|lowerarm_[lr])$/.test(o.name)) this.bones[o.name] = o; });
     // attach props to bones while in rest (T) pose so world placement is preserved
-    const props = rigProps(colors, goalie);
+    const props = rigProps(colors, goalie, look);
     this.model.updateMatrixWorld(true);
     const head = this.bones.Head;
-    for (const p of [props.userData.helmet, ...props.userData.headExtras]) { p.castShadow = true; this.model.add(p); this.model.updateMatrixWorld(true); head.attach(p); }
+    const headProps = [props.userData.helmet, ...props.userData.headExtras];
+    if (look.beard && RIG.beard) {                 // beard mesh is authored in T-pose model space
+      const bd = RIG.beard.clone(); bd.material = RIG.beard.material.clone(); bd.material.color.setHex(look.beardColor);
+      bd.position.set(0, 0, 0); bd.rotation.set(0, 0, 0); bd.scale.set(1.04, 1, 1.06); headProps.push(bd);
+    }
+    for (const p of headProps) { p.castShadow = true; this.model.add(p); this.model.updateMatrixWorld(true); head.attach(p); }
     if (goalie) {
       const gl = props.userData.glove, bl = props.userData.blocker;
       gl.rotation.z = Math.PI / 2; gl.position.set(0.84, 1.45, 0.02);   // left hand (+x in T-pose)
       bl.position.set(-0.84, 1.45, 0.0);                               // right hand
       for (const [p, b] of [[gl, 'hand_l'], [bl, 'hand_r']]) { p.castShadow = true; this.model.add(p); this.model.updateMatrixWorld(true); this.bones[b].attach(p); }
     }
-    this.stick = props.userData.stick; this.stickLen = props.userData.stickLen;
-    this.root.add(this.stick);                     // stick lives in root space; grip follows the right hand
+    this.stick = props.userData.stick;
+    this.root.add(this.stick.group);               // stick lives in root space, posed every frame
     // animation
     this.mixer = new THREE.AnimationMixer(this.model);
     this.lo = null; this.up = null; this.full = null; this.loName = ''; this.upName = ''; this.fullName = '';
     this.bladeTarget = new THREE.Vector3(0.95, 0.03, 0.3);
     this._v = new THREE.Vector3(); this._g = new THREE.Vector3(); this._q = new THREE.Quaternion();
+    this._post = ['spine_01', 'upperarm_r', 'lowerarm_r'].map(n => this.bones[n]).filter(Boolean);   // bones we adjust after the mixer
+    this._postQ = this._post.map(() => null);
+    this.twoHands = !goalie;
   }
   _play(layer, name, fade = 0.18, opts = {}) {
     const field = layer, nameField = layer + 'Name';
@@ -557,29 +616,72 @@ class RigPlayer {
   setFire(v) { if (this.bodyMat) this.bodyMat.userData.u.uFire.value = v; }
   update(dt, lean, stickMode) {
     if (this.upLock > 0) this.upLock -= dt;
-    // three's mixer only writes a bone when its value changes, so undo last frame's lean first
-    const sp = this.bones.spine_01;
-    if (sp && this._spineBase) sp.quaternion.copy(this._spineBase);
+    // three's mixer only writes a bone when its value changes, so restore last frame's pre-adjustment pose first
+    this._post.forEach((b, i) => { if (this._postQ[i]) b.quaternion.copy(this._postQ[i]); });
     this.mixer.update(dt);
-    if (sp) { (this._spineBase || (this._spineBase = new THREE.Quaternion())).copy(sp.quaternion); if (lean) sp.rotateX(lean); }
+    this._post.forEach((b, i) => { (this._postQ[i] || (this._postQ[i] = new THREE.Quaternion())).copy(b.quaternion); });
+    const sp = this.bones.spine_01;
+    if (sp && lean) sp.rotateX(lean);
     this.model.updateMatrixWorld(true);
-    // stick: grip at right hand, blade aimed at bladeTarget (root space)
-    const hand = this.bones.hand_r;
-    if (hand) {
-      this._v.setFromMatrixPosition(hand.matrixWorld);
-      this.root.worldToLocal(this._v);
-      this.stick.position.copy(this._v);
-      // shaft points from grip to target: stick local -y → (target - grip)
-      const dir = this._g.copy(this.bladeTarget).sub(this._v).normalize();
-      this._q.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
-      this.stick.quaternion.copy(this._q);
-      // keep blade flat-ish: twist so blade faces forward
-      this.stick.rotateY(stickMode === 'goalie' ? Math.PI / 2 : -Math.PI / 2);
-      const len = this._v.distanceTo(this.bladeTarget) / this.stickLen;
-      this.stick.scale.set(1, Math.max(0.7, Math.min(1.3, len)), 1);
+    this._poseStick(stickMode);
+  }
+  _bonePos(name, out) { out.setFromMatrixPosition(this.bones[name].matrixWorld); return this.root.worldToLocal(out); }
+  // grip = top hand; blade middle lands on bladeTarget; shaft runs between them; bottom hand slides onto the shaft (IK)
+  _poseStick(stickMode) {
+    const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP;
+    const goalie = stickMode === 'goalie';
+    const grip = this._bonePos(goalie ? 'hand_r' : 'hand_l', RigPlayer.t1);
+    // blade direction: flat on the ice, continuing outward from the shaft
+    const bdir = RigPlayer.t2.set(T.x - grip.x, 0, T.z - grip.z);
+    if (bdir.lengthSq() < 1e-4) bdir.set(1, 0, 0); bdir.normalize();
+    const heel = RigPlayer.t3.copy(T).addScaledVector(bdir, -st.bladeLen * 0.45); heel.y = Math.max(0.004, T.y - 0.03);
+    const heelTop = RigPlayer.t4.copy(heel).addScaledVector(UP, 0.12);
+    const sdir = RigPlayer.t5.copy(heelTop).sub(grip); const len = sdir.length(); sdir.divideScalar(len || 1);
+    const top = RigPlayer.t6.copy(grip).addScaledVector(sdir, -0.11);          // butt end pokes out above the top hand
+    st.shaft.position.copy(top);
+    st.shaft.quaternion.setFromUnitVectors(RigPlayer.DOWN, sdir);
+    st.shaft.scale.set(1, len + 0.11, 1);
+    st.knob.position.copy(top).addScaledVector(sdir, 0.04); st.knob.quaternion.copy(st.shaft.quaternion);
+    // blade basis: x along blade, y up, z = x × y
+    const z = RigPlayer.t7.crossVectors(bdir, UP);
+    RigPlayer.m.makeBasis(bdir, UP, z);
+    st.blade.position.copy(heel); st.blade.quaternion.setFromRotationMatrix(RigPlayer.m);
+    // bottom hand onto the shaft, ~40% of the way down
+    if (this.twoHands && !(this.upLock > 0) && !this.full) {
+      const p = RigPlayer.t8.copy(grip).addScaledVector(sdir, Math.min(0.62, len * 0.42));
+      this.root.localToWorld(p);
+      this._twoBoneIK(this.bones.upperarm_r, this.bones.lowerarm_r, this.bones.hand_r, p);
     }
   }
+  _twoBoneIK(upper, lower, hand, T) {
+    if (!upper || !lower || !hand) return;
+    const S = RigPlayer.w1.setFromMatrixPosition(upper.matrixWorld), E = RigPlayer.w2.setFromMatrixPosition(lower.matrixWorld), H = RigPlayer.w3.setFromMatrixPosition(hand.matrixWorld);
+    const a = S.distanceTo(E), b = E.distanceTo(H);
+    const dirST = RigPlayer.w4.copy(T).sub(S); let c = dirST.length(); if (c < 1e-4) return; dirST.divideScalar(c);
+    c = Math.min(c, (a + b) * 0.995); c = Math.max(c, Math.abs(a - b) + 0.01);
+    const pole = RigPlayer.w5.copy(E).sub(S); pole.addScaledVector(dirST, -pole.dot(dirST));
+    if (pole.lengthSq() < 1e-6) pole.set(0, -1, 0); pole.normalize();
+    const cosA = Math.max(-1, Math.min(1, (a * a + c * c - b * b) / (2 * a * c))), sinA = Math.sqrt(1 - cosA * cosA);
+    const newE = RigPlayer.w6.copy(S).addScaledVector(dirST, a * cosA).addScaledVector(pole, a * sinA);
+    this._rotateBone(upper, RigPlayer.w7.copy(E).sub(S), RigPlayer.w8.copy(newE).sub(S));
+    upper.updateMatrixWorld(true);
+    E.setFromMatrixPosition(lower.matrixWorld); H.setFromMatrixPosition(hand.matrixWorld);
+    const goal = RigPlayer.w7.copy(S).addScaledVector(dirST, c);
+    this._rotateBone(lower, RigPlayer.w8.copy(H).sub(E), goal.sub(E));
+    lower.updateMatrixWorld(true);
+  }
+  _rotateBone(bone, from, to) {
+    if (from.lengthSq() < 1e-8 || to.lengthSq() < 1e-8) return;
+    const qw = RigPlayer.q1.setFromUnitVectors(from.normalize(), to.normalize());
+    const parentQ = bone.parent.getWorldQuaternion(RigPlayer.q2);
+    const boneWorld = RigPlayer.q3.copy(parentQ).multiply(bone.quaternion);
+    boneWorld.premultiply(qw);
+    bone.quaternion.copy(parentQ.invert().multiply(boneWorld));
+  }
 }
+RigPlayer.UP = new THREE.Vector3(0, 1, 0); RigPlayer.DOWN = new THREE.Vector3(0, -1, 0); RigPlayer.m = new THREE.Matrix4();
+for (const k of ['t1','t2','t3','t4','t5','t6','t7','t8','w1','w2','w3','w4','w5','w6','w7','w8']) RigPlayer[k] = new THREE.Vector3();
+for (const k of ['q1','q2','q3']) RigPlayer[k] = new THREE.Quaternion();
 
 buildRink();
 const nets = [makeNet(1), makeNet(-1)];
@@ -628,10 +730,10 @@ function ember(x, y, z) { spawnP(x + rand(-0.3, 0.3), y, z + rand(-0.3, 0.3), ra
 
 // ---------------- INPUT ----------------
 const keys = {}, touchAct = {}, latch = {}, stick = { x: 0, z: 0 };
-const KEYMAP = { KeyJ: 'shoot', Space: 'shoot', KeyK: 'pass', KeyL: 'turbo', ShiftLeft: 'turbo', ShiftRight: 'turbo' };
+const KEYMAP = { Space: 'shoot', KeyJ: 'pass', KeyK: 'turbo' };   // WASD / arrows move
 const ACTS = ['shoot', 'pass', 'turbo'];
 function act(n) { if (touchAct[n]) return true; for (const k in KEYMAP) if (KEYMAP[k] === n && keys[k]) return true; return false; }
-const pressed = n => !!latch[n];
+const pressed = n => { if (!latch[n]) return false; latch[n] = false; return true; };   // a press is used up once read (stops double switches)
 function readMove() {
   let x = 0, z = 0;
   if (keys.KeyA || keys.ArrowLeft) x -= 1; if (keys.KeyD || keys.ArrowRight) x += 1;
@@ -697,6 +799,25 @@ function netCollideSolid(e, r, side, rest = 0.3) {
   else if (m === pP) { e.z = zH; if (e.vz < 0) e.vz *= -rest; }
   else { e.z = -zH; if (e.vz > 0) e.vz *= -rest; }
   return true;
+}
+// Puck vs net. The front (goal mouth) is OPEN so pucks can cross the goal line;
+// posts are round, and the side/back walls are solid from the outside.
+function netCollidePuck(side) {
+  const r = CFG.PUCK_R, x0 = CFG.GOAL_X, x1 = CFG.GOAL_X + CFG.NET_D, hw = CFG.GOAL_HW, wall = 0.1;
+  for (const pz of [-hw, hw]) {                                   // posts
+    const dx = puck.x - side * x0, dz = puck.z - pz, d = Math.hypot(dx, dz), R = 0.09 + r;
+    if (d < R && d > 1e-4) {
+      const nx = dx / d, nz = dz / d; puck.x = side * x0 + nx * R; puck.z = pz + nz * R;
+      const vn = puck.vx * nx + puck.vz * nz;
+      if (vn < 0) { puck.vx -= 1.6 * vn * nx; puck.vz -= 1.6 * vn * nz; if (vn < -8) sfx.post(); }
+    }
+  }
+  const lx = puck.x * side, az = Math.abs(puck.z);
+  if (lx <= x0 || lx >= x1 + wall + r || az >= hw + wall + r) return;   // not touching the frame
+  if (az < hw && lx < x1) return;                                       // in the mouth / inside: goal logic handles it
+  const pBack = x1 + wall + r - lx, pSide = hw + wall + r - az;         // push out through the nearest outer face
+  if (pBack < pSide) { puck.x = side * (x1 + wall + r); if (puck.vx * side < 0) puck.vx *= -0.5; }
+  else { const sg = Math.sign(puck.z) || 1; puck.z = sg * (hw + wall + r); if (puck.vz * sg < 0) puck.vz *= -0.5; }
 }
 function circlePush(s, o, R) {
   const dx = s.x - o.x, dz = s.z - o.z, d = Math.hypot(dx, dz);
@@ -873,7 +994,7 @@ function containInNet() {
   puck.vx *= 0.92; puck.vz *= 0.92;
 }
 function goalieSave(g) {
-  const dx = puck.x - g.x, dz = puck.z - g.z, d = Math.hypot(dx, dz), R = CFG.GOALIE_R + CFG.PUCK_R;
+  const dx = puck.x - g.x, dz = puck.z - g.z, d = Math.hypot(dx, dz), R = CFG.GOALIE_SAVE_R + CFG.PUCK_R;
   if (d >= R) { if (d > R + 0.6) { g.rolled = false; g.passThrough = false; } return; }
   if (g.passThrough) return;
   const sp = Math.hypot(puck.vx, puck.vz);
@@ -919,7 +1040,7 @@ function updatePuck(dt) {
     if (b && b.impact > 8) sfx.board(b.impact * 0.5);
     if (game.goalSide) { containInNet(); continue; }
     if (live && checkGoalSeg(ox, puck.x, puck.z)) break;
-    for (const side of [1, -1]) netCollideSolid(puck, CFG.PUCK_R, side, 0.55);
+    for (const side of [1, -1]) netCollidePuck(side);
     for (const g of goalies) goalieSave(g);
   }
   const f = Math.exp(-0.35 * dt); puck.vx *= f; puck.vz *= f;
@@ -1045,15 +1166,16 @@ function aiSkater(s, dt) {
 }
 
 // ---------------- HUMAN ----------------
-function switchHuman() {
+function switchHuman(manual) {
   let best = null, bd = 1e9;
   for (const s of teams[0]) { if (s === game.human || s.stun > 0) continue; const d = dist(s, puck); if (d < bd) { bd = d; best = s; } }
-  if (best) game.human = best;
+  if (!best && manual) for (const s of teams[0]) { if (s === game.human) continue; const d = dist(s, puck); if (d < bd) { bd = d; best = s; } }
+  if (best) { const old = game.human; game.human = best; if (old) { old.charging = false; old.charge = 0; } best.switchPulse = 0.35; if (manual) sfx.tick(); }
 }
 function humanControl(s, dt) {
   const mv = readMove();
   s.turboHeld = act('turbo');
-  if (s.stun > 0) { s.charging = false; return ZERO; }
+  if (s.stun > 0) { s.charging = false; if (pressed('pass')) switchHuman(true); return ZERO; }
   if (puck.owner === s) {
     if (pressed('shoot')) { s.charging = true; s.charge = 0; }
     if (s.charging) {
@@ -1064,7 +1186,7 @@ function humanControl(s, dt) {
   } else {
     if (s.charging) { s.charging = false; s.charge = 0; }
     if (pressed('shoot')) startCheck(s);
-    if (pressed('pass')) switchHuman();
+    if (pressed('pass')) switchHuman(true);
   }
   return mv;
 }
@@ -1160,9 +1282,9 @@ function showTitle() {
   showOverlay(`<h1>RINK<br>WRECKERS</h1><p class="sub">3-ON-3 ARCADE HOCKEY</p>
     <table class="controls">
       <tr><td>WASD / ARROWS</td><td>Skate</td></tr>
-      <tr><td>J / SPACE</td><td>Shoot (hold to power up) · Body check without the puck</td></tr>
-      <tr><td>K</td><td>Pass · Switch player without the puck</td></tr>
-      <tr><td>L / SHIFT</td><td>Turbo (turbo + check = huge hit)</td></tr>
+      <tr><td>SPACE</td><td>Shoot (hold to power up) · Body check without the puck</td></tr>
+      <tr><td>J</td><td>Pass · Switch player without the puck</td></tr>
+      <tr><td>K</td><td>Turbo (turbo + check = huge hit)</td></tr>
     </table>
     <p class="blink">PRESS ENTER / TAP TO START</p>
     <p class="foot">P pause · M mute · 3 big hits or goals in a row = ON FIRE</p>
@@ -1267,8 +1389,9 @@ function syncRigGoalie(g, dt) {
   r.update(dt, 0.04, 'goalie');
 }
 function attachRigs() {
-  for (const s of allSkaters) { s.rig = new RigPlayer(TEAM_COLORS[s.team], false); scene.add(s.rig.root); s.mesh.visible = false; }
-  for (const g of goalies) { g.rig = new RigPlayer(TEAM_COLORS[g.team], true); scene.add(g.rig.root); g.mesh.visible = false; }
+  // fixed seeds → every player keeps the same face/beard/stick each game (change the numbers to reshuffle)
+  for (const s of allSkaters) { s.rig = new RigPlayer(TEAM_COLORS[s.team], false, makeLook(s.team * 3 + s.idx + 2, false)); scene.add(s.rig.root); s.mesh.visible = false; }
+  for (const g of goalies) { g.rig = new RigPlayer(TEAM_COLORS[g.team], true, makeLook(20 + g.team, true)); scene.add(g.rig.root); g.mesh.visible = false; }
 }
 
 function syncVisuals(dt) {
@@ -1279,7 +1402,8 @@ function syncVisuals(dt) {
   humanRing.visible = humanArrow.visible = !!showH;
   if (showH) {
     humanRing.position.set(h.x, 0.04, h.z);
-    humanRing.scale.setScalar(h.charging ? 1 + h.charge * 0.5 + Math.sin(time * 30) * 0.05 : 1);
+    if (h.switchPulse > 0) h.switchPulse -= dt;
+    humanRing.scale.setScalar(h.charging ? 1 + h.charge * 0.5 + Math.sin(time * 30) * 0.05 : 1 + Math.max(0, h.switchPulse || 0) * 2.2);
     humanArrow.position.set(h.x, 2.75 + Math.sin(time * 6) * 0.12, h.z);
   }
   for (const n of nets) n.light.material.color.setHex(game.goalSide === n.side && Math.sin(time * 18) > 0 ? 0xff2020 : 0x440000);
