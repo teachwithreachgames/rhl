@@ -122,6 +122,15 @@
   .upgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;text-align:left}
   .upl{background:#0009;border:2px solid #fff3;border-radius:10px;padding:10px}.upl small{display:block;color:#9ad3ff;font-size:10px}
   .upl .rate{grid-template-columns:40px 1fr 24px auto}
+  .lus{display:flex;flex-direction:column;gap:6px;width:100%}
+  .lu{display:grid;grid-template-columns:52px 1fr 120px 64px;align-items:center;gap:10px;text-align:left;font-family:inherit;color:#fff;
+    background:#0009;border:2px solid #fff3;border-radius:10px;padding:8px 10px;cursor:pointer}
+  .lu.on{border-color:#ffd000;background:#ffd00018}
+  .lu .lnm{font-size:15px}.lu .lnm small{display:block;font-family:system-ui,sans-serif;font-size:12px;color:#fffb}
+  .lu .lun{font-size:18px;color:#ffd000}.lu .lin{font-size:12px;text-align:right;color:#9ad3ff}.lu.on .lin{color:#ffd000}
+  .en{display:block;height:10px;background:#fff2;border-radius:4px;overflow:hidden}.en i{display:block;height:100%}
+  .en.sm{width:60px;height:8px;margin:0 auto}
+  @media (max-width:560px){.lu{grid-template-columns:40px 1fr 60px 44px;gap:6px}}
   .wideb{width:auto;height:auto;padding:8px 14px;font-size:12px;border-radius:9px;align-self:center}
   @media (max-width:760px){.ed{flex-direction:column}.ed-pv{flex:none;width:100%;position:relative}#pvHost{max-width:260px;margin:0 auto}
     .grid2{grid-template-columns:1fr}.leaders,.upgrid{grid-template-columns:1fr}.rate{grid-template-columns:74px auto 1fr 24px auto}
@@ -133,6 +142,8 @@
   .meter div{height:100%;width:100%;background:linear-gradient(90deg,#ff6a00,#ffd000)}
   #chargeWrap{opacity:0;transition:opacity .1s}
   #chargeBar{width:0;background:linear-gradient(90deg,#4cc9ff,#fff)!important}
+  .meter.thin{height:8px}#energyBar{background:#3ddc84!important}
+  #tiredTag{color:#ff5a5a}
   #msg{position:absolute;top:32%;left:0;right:0;text-align:center;font-size:clamp(36px,9vw,96px);
     color:#ffd000;text-shadow:0 5px 0 #b33a00,0 10px 18px #000;opacity:0;font-style:italic}
   #msg.show{animation:pop 1.3s ease-out forwards}
@@ -184,6 +195,7 @@
   <div id="nameBar"><span id="nbTeam">TBY</span><span id="nbNum">#17</span><span id="nbName">PLAYER</span><span id="nbTag"></span></div>
   <div id="meters">
     <div class="label">TURBO</div><div class="meter"><div id="turboBar"></div></div>
+    <div class="label">ENERGY <span id="tiredTag"></span></div><div class="meter thin"><div id="energyBar"></div></div>
     <div id="chargeWrap"><div class="label">SHOT POWER</div><div class="meter"><div id="chargeBar"></div></div></div>
   </div>
   <div id="msg"></div>
@@ -216,12 +228,14 @@ const CFG = {
   HX: 30, HZ: 13, CR: 7,            // rink half-length, half-width, corner radius
   GOAL_X: 26, GOAL_HW: 2, NET_D: 1.8,
   PERIODS: 3, PERIOD_LEN: 120,      // three 2-minute periods, then sudden-death overtime
-  PUCK_R: 0.2, SK_R: 0.6, GOALIE_R: 0.8, GOALIE_SAVE_R: 0.62,   // body blocks skaters; save radius blocks pucks
-  MAX_SPD: 9, TURBO_SPD: 13.5,
-  GOALIE_SPD: 4.3, GOALIE_REACT: 6, FIVE_HOLE: 0.12,   // lower = leakier goalies
-  AI_CHECK_RATE: 2.6,               // checks/sec when AI is close to the carrier
+  PUCK_R: 0.2, SK_R: 0.6, GOALIE_R: 0.8, GOALIE_SAVE_R: 0.82, GOALIE_BODY: 0.33,   // SAVE_R = half-width of the blocking body, BODY = its thickness
+  MAX_SPD: 7, TURBO_SPD: 10,        // skating speeds (lower = slower, more controlled game)
+  GOALIE_SPD: 5.2, GOALIE_REACT: 7.5, FIVE_HOLE: 0.1,
+  GOALIE_PASS_LAG: 0.4,             // goalie speed multiplier while a pass is travelling (lower = one-timers score more)   // lower = leakier goalies
+  AI_CHECK_RATE: 0.7,               // checks/sec when AI is close to the carrier
   AI_POKE_RATE: 1.0,                // steals/sec when a stick is on the puck
-  BIG_HIT: 13,                      // hit power that counts as a "big hit"
+  SOLID_HIT: 7, BIG_HIT: 12,
+  TURBO_TIRE: 0.02,                 // energy lost per second of turbo (players rest on the bench between periods/games)      // hit tiers: below SOLID = bump, above BIG = launch
 };
 // ---------------- TEAMS (all fictional) ----------------
 // stats are 1–10: spd = skating, sht = shot power/accuracy, chk = hitting (and staying on your feet), gol = goaltending
@@ -231,38 +245,38 @@ const TEAMS = [
     colors: { jersey: 0x1f6b3a, trim: 0xf2c300, pants: 0x0f2a18, helmet: 0xf2c300 },
     stats: { spd: 6, sht: 6, chk: 7, gol: 9 },
     blurb: 'Tough, smart, and a brick wall in goal.',
-    skaters: [['Ville', 'Koskinen', 17, 'C'], ['Dougie', 'Bannon', 4, 'D'], ['Matti', 'Lahti', 91, 'W']], goalie: ['Jarkko', 'Heino', 31] },
+    skaters: [['Ville', 'Koskinen', 17, 'C'], ['Dougie', 'Bannon', 4, 'D'], ['Matti', 'Lahti', 91, 'W'], ['Reino', 'Saari', 8, 'W'], ['Cal', 'Gauthier', 5, 'D']], goalie: ['Jarkko', 'Heino', 31] },
   { id: 'IRB', city: 'Iron Range', name: 'Bruisers', style: 2,
     colors: { jersey: 0x1c1c1e, trim: 0xff7a00, pants: 0x111111, helmet: 0xff7a00 },
     stats: { spd: 4, sht: 5, chk: 10, gol: 6 },
     blurb: 'Slow skaters. Very large humans.',
-    skaters: [['Moose', 'Kowalchuk', 44, 'D'], ['Tank', 'Mercer', 55, 'D'], ['Hal', 'Drobny', 8, 'W']], goalie: ['Stan', 'Pelletier', 35] },
+    skaters: [['Moose', 'Kowalchuk', 44, 'D'], ['Tank', 'Mercer', 55, 'D'], ['Hal', 'Drobny', 8, 'W'], ['Rusty', 'Kovac', 3, 'D'], ['Bo', 'Lindgren', 21, 'C']], goalie: ['Stan', 'Pelletier', 35] },
   { id: 'NLT', city: 'Northern', name: 'Lights', style: 3,
     colors: { jersey: 0x5b2a86, trim: 0x2fd4c4, pants: 0x221033, helmet: 0xffffff },
     stats: { spd: 10, sht: 7, chk: 3, gol: 5 },
     blurb: 'Fastest team in the league. Hates contact.',
-    skaters: [['Remi', 'Fontaine', 9, 'C'], ['Ozzy', 'Nakamura', 13, 'W'], ['Tyler', 'Quill', 22, 'W']], goalie: ['Sasha', 'Volkov', 1] },
+    skaters: [['Remi', 'Fontaine', 9, 'C'], ['Ozzy', 'Nakamura', 13, 'W'], ['Tyler', 'Quill', 22, 'W'], ['Jules', 'Arcand', 11, 'W'], ['Dev', 'Patel', 6, 'D']], goalie: ['Sasha', 'Volkov', 1] },
   { id: 'HBS', city: 'Harbour', name: 'Sharks', style: 0,
     colors: { jersey: 0x14325c, trim: 0xb8c4d0, pants: 0x0b1a30, helmet: 0xb8c4d0 },
     stats: { spd: 7, sht: 10, chk: 5, gol: 5 },
     blurb: 'Snipers. Will score from anywhere.',
-    skaters: [['Gord', 'MacLeod', 19, 'C'], ['Luc', 'Thibault', 27, 'W'], ['Danny', 'Okafor', 88, 'W']], goalie: ['Benny', 'Kwan', 30] },
+    skaters: [['Gord', 'MacLeod', 19, 'C'], ['Luc', 'Thibault', 27, 'W'], ['Danny', 'Okafor', 88, 'W'], ['Finn', 'Walsh', 14, 'C'], ['Marco', 'Silva', 2, 'D']], goalie: ['Benny', 'Kwan', 30] },
   { id: 'PRP', city: 'Prairie', name: 'Plowboys', style: 2,
     colors: { jersey: 0xb3261e, trim: 0xf3e6c8, pants: 0x3a1410, helmet: 0xf3e6c8 },
     stats: { spd: 5, sht: 6, chk: 8, gol: 7 },
     blurb: 'Hard-working farm boys. Grinders.',
-    skaters: [['Wade', 'Lindqvist', 24, 'C'], ['Curtis', 'Hamm', 6, 'D'], ['Jory', 'Sawchenko', 12, 'W']], goalie: ['Big Ed', 'Dutka', 29] },
+    skaters: [['Wade', 'Lindqvist', 24, 'C'], ['Curtis', 'Hamm', 6, 'D'], ['Jory', 'Sawchenko', 12, 'W'], ['Lyle', 'Hanson', 18, 'W'], ['Tate', 'Bergen', 5, 'D']], goalie: ['Big Ed', 'Dutka', 29] },
   { id: 'FBF', city: 'Frostbite', name: 'Foxes', style: 1,
     colors: { jersey: 0xeef1f5, trim: 0xd8402b, pants: 0x2a3a55, helmet: 0xd8402b },
     stats: { spd: 8, sht: 8, chk: 4, gol: 4 },
     blurb: 'Flashy offence. Leaky goaltending.',
-    skaters: [['Kit', 'Sorensen', 7, 'C'], ['Rory', 'Banks', 16, 'W'], ['Felix', 'Ouellet', 71, 'D']], goalie: ['Noel', 'Frost', 33] },
+    skaters: [['Kit', 'Sorensen', 7, 'C'], ['Rory', 'Banks', 16, 'W'], ['Felix', 'Ouellet', 71, 'D'], ['Sully', 'Grant', 10, 'W'], ['Mika', 'Holm', 23, 'C']], goalie: ['Noel', 'Frost', 33] },
 ];
 // difficulty mostly changes the CPU team (team 1)
 const DIFFS = {
-  EASY:   { cpuSpd: 0.93, check: 1.4, poke: 0.55, cpuGoalie: 0.82, myGoalie: 1.12, aim: 0.85 },
-  NORMAL: { cpuSpd: 1.0,  check: 2.6, poke: 1.0,  cpuGoalie: 1.0,  myGoalie: 1.0,  aim: 0.5 },
-  HARD:   { cpuSpd: 1.06, check: 3.4, poke: 1.45, cpuGoalie: 1.14, myGoalie: 0.94, aim: 0.28 },
+  EASY:   { cpuSpd: 0.95, check: 0.35, poke: 0.55, cpuGoalie: 0.82, myGoalie: 1.12, aim: 0.85 },
+  NORMAL: { cpuSpd: 1.0,  check: 0.7, poke: 1.0,  cpuGoalie: 1.0,  myGoalie: 1.0,  aim: 0.5 },
+  HARD:   { cpuSpd: 1.04, check: 1.1, poke: 1.45, cpuGoalie: 1.14, myGoalie: 0.94, aim: 0.28 },
 };
 const DIFF_NAMES = ['EASY', 'NORMAL', 'HARD'];
 const PERIOD_NAMES = ['1ST', '2ND', '3RD'];
@@ -931,6 +945,11 @@ puckMesh.castShadow = true; scene.add(puckMesh);
 
 const humanRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), new THREE.MeshBasicMaterial({ color: 0xffd000 }));
 humanRing.rotation.x = -Math.PI / 2; scene.add(humanRing);
+const aimMarker = new THREE.Group();
+{ const m = new THREE.MeshBasicMaterial({ color: 0xffd000, transparent: true, opacity: 0.9, depthTest: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.3, 24), m); aimMarker.add(ring);
+  const h = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.05), m), v = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.75), m); aimMarker.add(h, v);
+  aimMarker.renderOrder = 5; aimMarker.visible = false; scene.add(aimMarker); }
 const humanArrow = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.45, 4), new THREE.MeshBasicMaterial({ color: 0xffd000 }));
 humanArrow.rotation.x = Math.PI; scene.add(humanArrow);
 
@@ -1076,18 +1095,24 @@ function stepSkater(s, mx, mz, dt) {
   } else {
     let mag = Math.hypot(mx, mz); if (mag > 1) { mx /= mag; mz /= mag; mag = 1; }
     const useTurbo = s.turboHeld && s.turbo > 0.02 && mag > 0.1;
-    s.turbo = useTurbo ? Math.max(0, s.turbo - dt * 0.42) : Math.min(1, s.turbo + dt * 0.15);
+    // energy: turbo burns it, easy skating recovers it; tired = slower with a slower turbo refill
+    const E = game.energy ? game.energy[s.team] : null, e = E && s.ri != null ? E[s.ri] : 1;
+    if (E && s.ri != null && game.state === 'play') {
+      E[s.ri] = clamp(e + (useTurbo ? -CFG.TURBO_TIRE : mag > 0.5 ? -0.0015 : 0.012) * dt, 0.05, 1);
+    }
+    s.turbo = useTurbo ? Math.max(0, s.turbo - dt * 0.42) : Math.min(1, s.turbo + dt * 0.15 * (0.4 + 0.6 * e));
     s.turboOn = useTurbo;
-    let maxSp = (useTurbo ? CFG.TURBO_SPD : CFG.MAX_SPD) * s.spdMul;
+    s.inputMag = mag;
+    let maxSp = (useTurbo ? CFG.TURBO_SPD : CFG.MAX_SPD) * s.spdMul * (0.8 + 0.2 * e);
     if (s.fire > 0) maxSp *= 1.12;
     if (puck.owner === s) maxSp *= 0.94;
-    const f = Math.min(1, (mag > 0.05 ? (useTurbo ? 5 : 3.5) : 1.0) * dt);
+    const f = Math.min(1, (mag > 0.05 ? (useTurbo ? 4 : 3) : 1.0) * dt);
     s.vx += (mx * maxSp - s.vx) * f; s.vz += (mz * maxSp - s.vz) * f;
     if (mag > 0.1) s.facing += clamp(angDiff(s.facing, Math.atan2(mz, mx)), -11 * dt, 11 * dt);
   }
   s.x += s.vx * dt; s.z += s.vz * dt;
   const b = boardCollide(s, CFG.SK_R, s.flying > 0 ? 0.45 : 0.15);
-  if (b && s.flying > 0 && b.impact > 8) boardSmash(s, b);
+  if (b && s.flying > 0 && b.impact > 7) boardSmash(s, b);
   netCollideSolid(s, CFG.SK_R, 1); netCollideSolid(s, CFG.SK_R, -1);
   for (const g of goalies) circlePush(s, g, CFG.SK_R + CFG.GOALIE_R);
 }
@@ -1113,14 +1138,15 @@ function skaterCollisions() {
 // ---------------- ACTIONS: check / hit / shoot / pass ----------------
 function startCheck(s) {
   if (s.checkCD > 0 || s.stun > 0 || puck.owner === s) return;
+  if (game.hitMode === 'OFF') { pokeCheck(s); return; }
   let bestA = null, bd = 3.8;   // aim assist toward an opponent roughly in front
   for (const o of teams[1 - s.team]) {
     if (o.stun > 0) continue; const d = dist(o, s);
     if (d < bd) { const a = Math.atan2(o.z - s.z, o.x - s.x); if (Math.abs(angDiff(s.facing, a)) < 1.0) { bd = d; bestA = a; } }
   }
   if (bestA !== null) s.facing = bestA;
-  let boost = 7; s.turboCheck = false;
-  if (s.turboHeld && s.turbo > 0.12) { boost += 5; s.turbo -= 0.12; s.turboCheck = true; }
+  let boost = 5; s.turboCheck = false;
+  if (s.turboHeld && s.turbo > 0.12) { boost += 4; s.turbo -= 0.15; s.turboCheck = true; }
   s.vx += Math.cos(s.facing) * boost; s.vz += Math.sin(s.facing) * boost;
   const sp = Math.hypot(s.vx, s.vz); if (sp > 20) { s.vx *= 20 / sp; s.vz *= 20 / sp; }
   s.checkT = 0.32; s.checkCD = 0.85;
@@ -1129,29 +1155,58 @@ function startCheck(s) {
 }
 
 function doHit(a, b) {
+  if (game.hitMode === 'OFF') return false;
   const fx = Math.cos(a.facing), fz = Math.sin(a.facing);
   let rx = b.x - a.x, rz = b.z - a.z; const rl = Math.hypot(rx, rz) || 1e-3; rx /= rl; rz /= rl;
   if (rx * fx + rz * fz < 0.15) return false;
-  let power = Math.max(0, (a.vx - b.vx) * fx + (a.vz - b.vz) * fz) * 0.8 + 4;
-  power *= a.chkMul / b.chkRes;          // team checking ratings
-  if (a.turboCheck) power *= 1.3;
-  if (a.fire > 0) power *= 1.25;
+  let power = Math.max(0, (a.vx - b.vx) * fx + (a.vz - b.vz) * fz) * 0.7 + 2;
+  power *= a.chkMul / b.chkRes;          // checking ratings
+  if (a.turboCheck) power *= 1.35;
+  if (a.fire > 0) power *= 1.2;
+  let tier = power >= CFG.BIG_HIT ? 3 : power >= CFG.SOLID_HIT ? 2 : 1;
+  if (game.hitMode === 'LIGHT') tier = Math.min(tier, 2);
   let px = fx + rx, pz = fz + rz; const pl = Math.hypot(px, pz) || 1; px /= pl; pz /= pl;
-  b.vx = px * power + a.vx * 0.15; b.vz = pz * power + a.vz * 0.15;
-  b.stun = 0.5 + power * 0.055; b.flying = 0.9; b.checkT = 0; b.charging = false; b.charge = 0;
-  b.tumbleSign = Math.random() < 0.5 ? -1 : 1; b.pickupCD = 0.9;
-  b.knockdown = power > 8.5; b.hitId = (b.hitId || 0) + 1;
-  a.vx *= 0.35; a.vz *= 0.35; a.checkT = 0;
-  if (puck.owner === b) { puck.owner = null; puck.vx = b.vx * 0.6 + rand(-4, 4); puck.vz = b.vz * 0.6 + rand(-4, 4); }
-  burstSnow(b.x, b.z, (10 + power) | 0, power);
-  game.shake = Math.max(game.shake, Math.min(0.9, power / 22));
-  sfx.hit(power);
-  if (power > CFG.BIG_HIT) {
-    game.hits[a.team]++; if (a.gst) a.gst.h++; showNameBar(a, 'BIG HIT', 1.4);
-    showMsg(pick(['BIG HIT!', 'CRUSHED!', 'BOOM!', 'LIT UP!', 'WRECKED!']), 'hit', 1.1);
-    addStreak(a); if (b.fire <= 0) b.streak = 0;
+  a.vx *= tier === 1 ? 0.6 : 0.35; a.vz *= tier === 1 ? 0.6 : 0.35; a.checkT = 0;
+  b.charging = false; b.charge = 0;
+  const hadPuck = puck.owner === b;
+  if (tier === 1) {                                   // bump: a shove, may jar the puck loose
+    if (b.rig) b.rig.playUpperOnce('Hit_Chest', 1.8, 0.25);
+    b.vx += px * power * 0.6; b.vz += pz * power * 0.6;
+    if (hadPuck && Math.random() < 0.35) { puck.owner = null; puck.vx = b.vx * 0.5 + rand(-3, 3); puck.vz = b.vz * 0.5 + rand(-3, 3); b.pickupCD = 0.4; }
+    burstSnow(b.x, b.z, 4, 0); sfx.hit(power * 0.5); game.shake = Math.max(game.shake, 0.08);
+    return true;
   }
+  if (tier === 2) {                                   // solid hit: stagger + lose the puck
+    b.vx = px * power * 0.8 + a.vx * 0.15; b.vz = pz * power * 0.8 + a.vz * 0.15;
+    b.stun = 0.35 + power * 0.02; b.knockdown = false; b.hitId = (b.hitId || 0) + 1; b.pickupCD = 0.5;
+    if (hadPuck) { puck.owner = null; puck.vx = b.vx * 0.6 + rand(-4, 4); puck.vz = b.vz * 0.6 + rand(-4, 4); }
+    burstSnow(b.x, b.z, 8, power); sfx.hit(power * 0.8); game.shake = Math.max(game.shake, 0.22);
+    return true;
+  }
+  // big hit: launch
+  b.vx = px * power + a.vx * 0.15; b.vz = pz * power + a.vz * 0.15;
+  b.stun = 0.6 + power * 0.04; b.flying = 0.9;
+  b.tumbleSign = Math.random() < 0.5 ? -1 : 1; b.pickupCD = 0.9;
+  b.knockdown = true; b.hitId = (b.hitId || 0) + 1;
+  if (hadPuck) { puck.owner = null; puck.vx = b.vx * 0.6 + rand(-4, 4); puck.vz = b.vz * 0.6 + rand(-4, 4); }
+  burstSnow(b.x, b.z, (10 + power) | 0, power);
+  game.shake = Math.max(game.shake, Math.min(0.9, power / 20));
+  sfx.hit(power);
+  game.hits[a.team]++; if (a.gst) a.gst.h++; showNameBar(a, 'BIG HIT', 1.4);
+  showMsg(pick(['BIG HIT!', 'CRUSHED!', 'BOOM!', 'LIT UP!', 'WRECKED!']), 'hit', 1.1);
+  addStreak(a); if (b.fire <= 0) b.streak = 0;
   return true;
+}
+// hitting OFF: the check button becomes a poke check (stick at the puck)
+function pokeCheck(s) {
+  if (s.checkCD > 0) return;
+  s.checkCD = 0.6; sfx.whoosh();
+  if (s.rig) s.rig.playUpperOnce('Punch_Cross', 2.4, 0.25);
+  const o = puck.owner; if (!o || o.isGoalie || o.team === s.team) return;
+  const sp = stickPoint(s);
+  if (Math.hypot(puck.x - sp.x, puck.z - sp.z) < 1.25 && Math.random() < 0.55) {
+    puck.owner = null; o.pickupCD = 0.6; puck.vx = Math.cos(s.facing) * 6 + rand(-2, 2); puck.vz = Math.sin(s.facing) * 6 + rand(-2, 2); sfx.pass();
+  }
 }
 
 function boardSmash(s, b) {
@@ -1171,23 +1226,44 @@ function addStreak(s) {
 }
 
 function gainPuck(s) {
+  const fromPass = puck.passTo === s && puck.passT < 1.6;
+  puck.passTo = null; puck.oneTimer = false;
   puck.owner = s; puck.lastTouch = s; s.shootDelay = null; s.laneBias = rand(-3, 3); s.charging = false;
   if (s.team === 0 && game.state !== 'title') game.human = s;
+  // ONE-TIMER: shoot straight off the pass (you: hold SPACE as the pass arrives)
+  if (fromPass && (game.state === 'play' || game.state === 'title')) {
+    const you = s === game.human && game.state === 'play';
+    if (you ? (s.otArmed && act('shoot')) : aiWantsOneTimer(s)) {
+      const mv = you ? readMove() : null; s.otArmed = false;
+      const atk = atkDir(s.team); s.facing = Math.atan2(-puck.z, atk * CFG.GOAL_X - puck.x);
+      shoot(s, you ? Math.max(0.75, s.charge || 0) : rand(0.7, 1), mv, true);
+      s.charge = 0;
+    }
+  }
+}
+function aiWantsOneTimer(s) {
+  const atk = atkDir(s.team), goalX = atk * CFG.GOAL_X, fwd = (goalX - s.x) * atk, d = Math.hypot(goalX - s.x, s.z);
+  return fwd > 2 && d < 11 && Math.abs(s.z) < fwd * 0.9 + 1.5 && Math.random() < 0.6;
 }
 
-function shoot(s, power, mv) {
+// where a shot is going: the far corner from the goalie, or the corner you hold toward (W / S)
+function aimFor(s, mv) {
+  const g = goalies[1 - s.team];
+  if (mv && Math.abs(mv.z) > 0.35) return Math.sign(mv.z) * 1.75;
+  return g.z > 0 ? -1.75 : 1.75;
+}
+function shoot(s, power, mv, ot) {
   if (puck.owner !== s) return;
   const atk = atkDir(s.team), goalX = atk * CFG.GOAL_X, g = goalies[1 - s.team];
   game.shots[s.team]++; if (s.gst) s.gst.s++;
-  let aimZ = g.z > 0 ? -1.55 : 1.55;
-  if (mv && Math.abs(mv.z) > 0.35) aimZ = Math.sign(mv.z) * 1.55;
-  if (s !== game.human) aimZ += rand(-s.aimNoise, s.aimNoise);
+  let aimZ = aimFor(s, mv);
+  if (s !== game.human) aimZ += rand(-s.aimNoise, s.aimNoise) * (ot ? 0.6 : 1);
   let dx = Math.cos(s.facing), dz = Math.sin(s.facing);
   let gx = goalX - puck.x, gz = aimZ - puck.z; const gl = Math.hypot(gx, gz) || 1; gx /= gl; gz /= gl;
   if (dx * gx + dz * gz > -0.2) { dx = gx; dz = gz; }      // auto-aim unless facing away from goal
   const a = Math.atan2(dz, dx) + (Math.random() - 0.5) * (0.12 - 0.08 * power);
-  let speed = 24 + 22 * power + s.shtBonus; if (s.fire > 0) { speed += 8; puck.fireTrail = 0.7; }
-  puck.owner = null; puck.vx = Math.cos(a) * speed; puck.vz = Math.sin(a) * speed; puck.lastTouch = s;
+  let speed = 19 + 17 * power + s.shtBonus + (ot ? 5 : 0); if (s.fire > 0) { speed += 8; puck.fireTrail = 0.7; }
+  puck.owner = null; puck.vx = Math.cos(a) * speed; puck.vz = Math.sin(a) * speed; puck.lastTouch = s; puck.oneTimer = !!ot; puck.passTo = null;
   s.pickupCD = 0.4; s.facing = a; s.swingT = 0.3; s.swingBig = true;
   sfx.shot(); burstSnow(puck.x, puck.z, 6);
 }
@@ -1208,10 +1284,12 @@ function bestPassTarget(s, mv) {
 function pass(s, mv, forced) {
   if (puck.owner !== s) return;
   const m = forced || bestPassTarget(s, mv); if (!m) return;
-  const d = dist(m, puck), speed = clamp(15 + d * 0.7, 17, 30), t = d / speed;
+  const d = dist(m, puck), speed = clamp(13 + d * 0.6, 14, 24), t = d / speed;
   const tx = m.x + m.vx * t + Math.cos(m.facing) * 0.6, tz = m.z + m.vz * t + Math.sin(m.facing) * 0.6;
   const dx = tx - puck.x, dz = tz - puck.z, l = Math.hypot(dx, dz) || 1;
   puck.owner = null; puck.vx = dx / l * speed; puck.vz = dz / l * speed; puck.lastTouch = s;
+  puck.passTo = m; puck.passT = 0; puck.oneTimer = false;
+  if (s === game.human && game.state === 'play') { game.human = m; m.charge = 0; }   // control jumps to the receiver so you can one-time it
   s.pickupCD = 0.35; s.facing = Math.atan2(dz, dx); s.swingT = 0.2; s.swingBig = false;
   sfx.pass();
 }
@@ -1235,20 +1313,26 @@ function containInNet() {
   puck.z = clamp(puck.z, -CFG.GOAL_HW + 0.25, CFG.GOAL_HW - 0.25);
   puck.vx *= 0.92; puck.vz *= 0.92;
 }
+// The goalie blocks like a wide body (a short line, g.saveR either side of centre) turned square to the puck.
 function goalieSave(g) {
-  const dx = puck.x - g.x, dz = puck.z - g.z, d = Math.hypot(dx, dz), R = g.saveR + CFG.PUCK_R;
+  const f = g.face || [-g.side, 0], lx = -f[1], lz = f[0];
+  const px = puck.x - g.x, pz = puck.z - g.z, along = px * lx + pz * lz;
+  const t = clamp(along, -g.saveR, g.saveR), cx = g.x + lx * t, cz = g.z + lz * t;
+  const dx = puck.x - cx, dz = puck.z - cz, d = Math.hypot(dx, dz), R = CFG.GOALIE_BODY + CFG.PUCK_R;
   if (d >= R) { if (d > R + 0.6) { g.rolled = false; g.passThrough = false; } return; }
   if (g.passThrough) return;
   const sp = Math.hypot(puck.vx, puck.vz);
-  if (!g.rolled) { g.rolled = true; if (sp > 25 && Math.random() < CFG.FIVE_HOLE) { g.passThrough = true; return; } }
+  if (!g.rolled) { g.rolled = true; if (sp > 26 && Math.abs(along) < 0.22 && Math.random() < CFG.FIVE_HOLE) { g.passThrough = true; return; } }
   const nx = dx / (d || 1), nz = dz / (d || 1);
-  puck.x = g.x + nx * R; puck.z = g.z + nz * R;
-  const vn = puck.vx * nx + puck.vz * nz;
-  if (vn < 0) { puck.vx -= 1.5 * vn * nx; puck.vz -= 1.5 * vn * nz; }
-  puck.vx *= 0.6; puck.vz = puck.vz * 0.6 + rand(-4, 4);
-  g.saveAnim = 0.4; sfx.save();
-  if (sp > 20) { showMsg(pick(['SAVE!', 'DENIED!', 'ROBBED!']), 'save', 0.8); showNameBar(g, 'SAVE', 1.4); }
-  if (sp < 14 && Math.hypot(puck.vx, puck.vz) < 5) { puck.owner = g; g.hold = 0.8; }
+  puck.x = cx + nx * R; puck.z = cz + nz * R;
+  g.saveAnim = 0.4; sfx.save(); puck.oneTimer = false; puck.passTo = null;
+  if (sp < 15) { puck.owner = g; g.hold = 0.8; puck.vx = puck.vz = 0; }            // soft shot: covered up
+  else {                                                                               // hard shot: rebound out
+    const vn = puck.vx * nx + puck.vz * nz;
+    if (vn < 0) { puck.vx -= 1.4 * vn * nx; puck.vz -= 1.4 * vn * nz; }
+    const k = 0.35 + Math.random() * 0.15; puck.vx = puck.vx * k + f[0] * 3; puck.vz = puck.vz * k + rand(-4, 4);
+  }
+  if (sp > 18) { showMsg(pick(['SAVE!', 'DENIED!', 'ROBBED!']), 'save', 0.8); showNameBar(g, 'SAVE', 1.4); }
 }
 function goalieClear(g) {
   let best = null, bd = 1e9;
@@ -1285,8 +1369,9 @@ function updatePuck(dt) {
     for (const side of [1, -1]) netCollidePuck(side);
     for (const g of goalies) goalieSave(g);
   }
-  const f = Math.exp(-0.35 * dt); puck.vx *= f; puck.vz *= f;
+  const f = Math.exp(-0.5 * dt); puck.vx *= f; puck.vz *= f;
   if (puck.fireTrail > 0) { puck.fireTrail -= dt; ember(puck.x, 0.15, puck.z); }
+  if (puck.passTo) { puck.passT = (puck.passT || 0) + dt; if (puck.passT > 1.6) puck.passTo = null; }
 }
 function pickups(dt) {
   const o = puck.owner;
@@ -1316,17 +1401,27 @@ function pickups(dt) {
 }
 
 // ---------------- GOALIES ----------------
+// Angle play: stand on the line from the middle of the net to the puck, out from the goal line,
+// and hug the post when the puck is near or behind the goal line.
 function updateGoalie(g, dt) {
-  const side = g.side;
-  let tz = puck.z * 0.4;
-  if (!puck.owner && puck.vx * side > 6) {
-    const t = (g.x - puck.x) / puck.vx; if (t > 0 && t < 1.5) tz = puck.z + puck.vz * t;
-  }
-  tz = clamp(tz, -(CFG.GOAL_HW - 0.45), CFG.GOAL_HW - 0.45);
-  g.trackZ += (tz - g.trackZ) * Math.min(1, g.react * dt);
-  g.z += clamp(g.trackZ - g.z, -g.spd * dt, g.spd * dt);
-  const tx = side * (CFG.GOAL_X - 0.8 - (puck.x * side > 8 ? 0.5 : 0));
-  g.x += (tx - g.x) * Math.min(1, 3 * dt);
+  const side = g.side, Cx = side * CFG.GOAL_X;
+  let dx = puck.x - Cx, dz = puck.z;
+  if (dx * side > -0.6) dx = -side * 0.6;                       // puck at/behind the goal line → seal the post
+  const dist = Math.hypot(dx, dz) || 1, ux = dx / dist, uz = dz / dist;
+  const depth = clamp(dist * 0.11, 0.55, 1.2);
+  const tx = Cx + ux * depth, tz = clamp(uz * depth * 1.25, -(CFG.GOAL_HW - 0.3), CFG.GOAL_HW - 0.3);
+  if (g.trackX == null) { g.trackX = g.x; }
+  // a pass in the air makes him push across the crease: slower to react → one-timers beat him
+  const passing = puck.passTo && !puck.owner, slow = passing ? CFG.GOALIE_PASS_LAG : 1;
+  const k = Math.min(1, g.react * slow * dt);
+  g.trackX += (tx - g.trackX) * k; g.trackZ += (tz - g.trackZ) * k;
+  let mx = g.trackX - g.x, mz = g.trackZ - g.z; const ml = Math.hypot(mx, mz), maxStep = g.spd * slow * dt;
+  if (ml > maxStep) { mx *= maxStep / ml; mz *= maxStep / ml; }
+  g.x += mx; g.z += mz;
+  // square up along the net→puck line (not toward the puck in flight, or the body turns sideways mid-shot)
+  const fk = Math.min(1, 8 * dt), f0 = g.face || [ux, uz];
+  let fx = f0[0] + (ux - f0[0]) * fk, fz = f0[1] + (uz - f0[1]) * fk; const fl = Math.hypot(fx, fz) || 1;
+  g.face = [fx / fl, fz / fl];
   g.saveAnim = Math.max(0, g.saveAnim - dt);
 }
 
@@ -1369,12 +1464,21 @@ function aiSkater(s, dt) {
     if (threat && td < 5) tz = s.z + (s.z >= threat.z ? 4 : -4);
     const dGoal = Math.hypot(goalX - s.x, s.z);
     s.turboHeld = dGoal > 15 && s.turbo > 0.25 && (!threat || td > 3);
-    if ((goalX - s.x) * atk > 2.5 && dGoal < 14 && Math.abs(s.z) < 9) {
-      if (s.shootDelay === null) s.shootDelay = rand(0.1, 0.6);
+    const fwd = (goalX - s.x) * atk;
+    if (fwd > 2.5 && dGoal < 12.5 && Math.abs(s.z) < fwd * 0.9 + 1.5) {          // only shoot from a decent angle
+      if (s.shootDelay === null) s.shootDelay = rand(0.25, 0.8);
       s.shootDelay -= dt;
       if (s.shootDelay <= 0) { s.shootDelay = null; s.facing = Math.atan2(-s.z, goalX - s.x); shoot(s, rand(0.5, 1), null); }
     } else s.shootDelay = null;
     if (puck.owner === s && threat && td < 2.8 && Math.random() < 1.6 * dt) { const m = bestPassTarget(s, null); if (m) pass(s, null, m); }
+    if (puck.owner === s && fwd < 12 && Math.random() < 0.6 * dt) {               // look for a one-timer feed
+      for (const m of teams[s.team]) {
+        if (m === s || m.stun > 0) continue;
+        const mf = (goalX - m.x) * atk, md = Math.hypot(goalX - m.x, m.z);
+        let open = 1e9; for (const o of opps) open = Math.min(open, dist(o, m));
+        if (mf > 2 && md < 10 && Math.abs(m.z) < mf * 0.9 + 1.5 && open > 2.5 && Math.abs(m.z - s.z) > 3) { pass(s, null, m); break; }
+      }
+    }
   } else if (owner && owner.team === s.team) {         // ---- supporting
     tx = owner.isGoalie ? ownX + atk * 8 : clamp(owner.x + atk * 5, -CFG.GOAL_X + 2, CFG.GOAL_X - 3);
     tz = s.laneZ; if (Math.abs(tz - owner.z) < 3) tz = owner.z > 0 ? owner.z - 6 : owner.z + 6;
@@ -1383,8 +1487,8 @@ function aiSkater(s, dt) {
       tx = owner.x + (owner.vx || 0) * 0.35; tz = owner.z + (owner.vz || 0) * 0.35;
       const d = dist(s, owner);
       s.turboHeld = d > 5 && s.turbo > 0.35;
-      if (!owner.isGoalie && d < 2.4 && s.checkCD <= 0 && Math.random() < (s.team === 1 ? game.diff.check : CFG.AI_CHECK_RATE) * dt) {
-        s.facing = Math.atan2(owner.z - s.z, owner.x - s.x); s.turboHeld = Math.random() < 0.5; startCheck(s);
+      if (!owner.isGoalie && d < (game.hitMode === 'OFF' ? 1.4 : 2.4) && s.checkCD <= 0 && Math.random() < (s.team === 1 ? game.diff.check : CFG.AI_CHECK_RATE) * dt) {
+        s.facing = Math.atan2(owner.z - s.z, owner.x - s.x); s.turboHeld = Math.random() < 0.3; startCheck(s);
       }
     } else {
       let mark = null, md = 1e9;
@@ -1396,12 +1500,12 @@ function aiSkater(s, dt) {
     else { tx = clamp(puck.x - atk * 3, -22, 22); tz = s.laneZ; }
   }
   // opportunistic hits on anyone in front — it's that kind of game
-  if (s.checkCD <= 0 && puck.owner !== s) {
+  if (s.checkCD <= 0 && puck.owner !== s && game.hitMode !== 'OFF') {
     const fx = Math.cos(s.facing), fz = Math.sin(s.facing);
     for (const o of opps) {
       if (o.stun > 0 || o === owner) continue;
       const d = dist(o, s);
-      if (d < 1.9 && ((o.x - s.x) * fx + (o.z - s.z) * fz) / d > 0.6 && Math.random() < 0.7 * dt) { startCheck(s); break; }
+      if (d < 1.9 && ((o.x - s.x) * fx + (o.z - s.z) * fz) / d > 0.6 && Math.random() < 0.15 * dt) { startCheck(s); break; }
     }
   }
   return steerTo(s, tx, tz);
@@ -1425,7 +1529,13 @@ function humanControl(s, dt) {
       if (!act('shoot')) { shoot(s, Math.max(0.2, s.charge), mv); s.charging = false; s.charge = 0; }
     }
     if (pressed('pass')) { s.charging = false; s.charge = 0; pass(s, mv); }
+  } else if (puck.passTo === s && !puck.owner) {      // pass on its way to you
+    pressed('shoot');
+    s.otArmed = act('shoot');
+    s.charging = s.otArmed; s.charge = s.otArmed ? Math.min(1, (s.charge || 0) + dt * 3) : 0;
+    if (pressed('pass')) switchHuman(true);
   } else {
+    s.otArmed = false;
     if (s.charging) { s.charging = false; s.charge = 0; }
     if (pressed('shoot')) startCheck(s);
     if (pressed('pass')) switchHuman(true);
@@ -1436,7 +1546,8 @@ function humanControl(s, dt) {
 // ---------------- GAME FLOW ----------------
 const game = { state: 'title', stateT: 0, paused: false, score: [0, 0], clock: CFG.PERIOD_LEN, overtime: false, human: null, shake: 0, goalSide: 0,
   period: 1, flip: 1, shots: [0, 0], hits: [0, 0], teamIdx: [0, 1], diffIdx: 1, diff: DIFFS.NORMAL, menu: 'main', selRow: 0,
-  defs: [TEAMS[0], TEAMS[1]], mode: 'quick' };
+  defs: [TEAMS[0], TEAMS[1]], mode: 'quick', hitMode: 'FULL', awayTeam: 1, youHome: true, lineup: null, energy: null, pgst: null, dressed: null };
+try { const hm = localStorage.getItem('rhl_hits'); if (['FULL', 'LIGHT', 'OFF'].includes(hm)) game.hitMode = hm; } catch (e) {}
 try { const sv = JSON.parse(localStorage.getItem('rhl_quick') || 'null'); if (sv && sv.teamIdx && sv.teamIdx[0] !== sv.teamIdx[1]) { game.teamIdx = sv.teamIdx; game.diffIdx = sv.diffIdx | 0; } } catch (e) {}
 function saveSel() { try { localStorage.setItem('rhl_quick', JSON.stringify({ teamIdx: game.teamIdx, diffIdx: game.diffIdx })); } catch (e) {} }
 
@@ -1449,14 +1560,25 @@ function roster(T) {
   if (!T._roster) {
     const ti = Math.max(0, TEAMS.indexOf(T));
     T._roster = {
-      skaters: T.skaters.map(([first, last, num, pos], i) => ({ first, last, num, pos,
-        r: { spd: clampR(T.stats.spd + POS_OFF[pos].spd), sht: clampR(T.stats.sht + POS_OFF[pos].sht), chk: clampR(T.stats.chk + POS_OFF[pos].chk) },
-        rigLook: makeLook(ti * 10 + i + 3, false) })),
+      skaters: T.skaters.map(([first, last, num, pos], i) => {
+        const r = { spd: clampR(T.stats.spd + POS_OFF[pos].spd), sht: clampR(T.stats.sht + POS_OFF[pos].sht), chk: clampR(T.stats.chk + POS_OFF[pos].chk) };
+        if (i >= 3) { const k = ['spd', 'sht', 'chk'].sort((a, b) => r[b] - r[a])[0]; r[k] = clampR(r[k] - 1); }   // depth players
+        return { first, last, num, pos, r, rigLook: makeLook(ti * 10 + i + 3, false) };
+      }),
       goalie: { first: T.goalie[0], last: T.goalie[1], num: T.goalie[2], pos: 'G', r: { gol: T.stats.gol }, rigLook: makeLook(ti * 10 + 9, true) },
     };
   }
   return T._roster;
 }
+// Away team wears its alternate: white with team-colour trim (white teams get a dark alternate)
+const lum = c => (((c >> 16) & 255) * 0.299 + ((c >> 8) & 255) * 0.587 + (c & 255) * 0.114);
+function awayColors(T) {
+  const c = T.colors;
+  if (lum(c.jersey) < 185) return { jersey: 0xf2f3f5, trim: c.jersey, pants: c.pants, helmet: c.helmet };
+  const dark = lum(c.trim) < lum(c.pants) ? c.trim : c.pants;
+  return { jersey: dark, trim: 0xf2f3f5, pants: c.pants, helmet: c.helmet };
+}
+const kitOf = (T, away) => away ? awayColors(T) : T.colors;
 function rigLookOf(p, goalie) {
   if (p.rigLook) return p.rigLook;
   const L = p.look || {};
@@ -1465,32 +1587,48 @@ function rigLookOf(p, goalie) {
 }
 function teamStats(T) {
   if (!T.custom) return T.stats;
-  const sk = T.skaters, avg = k => Math.round(sk.reduce((a, p) => a + p.r[k], 0) / sk.length * 10) / 10;
+  const sk = T.skaters.slice().sort((a, b) => rSum(b) - rSum(a)).slice(0, 3), avg = k => Math.round(sk.reduce((a, p) => a + p.r[k], 0) / sk.length * 10) / 10;   // top 3
   return { spd: avg('spd'), sht: avg('sht'), chk: avg('chk'), gol: T.goalie.r.gol };
 }
 // which way each team shoots: team 0 attacks +x in periods 1 & 3, teams swap ends every period
 const atkDir = team => (team === 0 ? 1 : -1) * game.flip;
 const POS_NAMES = { C: 'CENTRE', D: 'DEFENCE', W: 'WING' };
 const textOn = c => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; return (r * 0.299 + g * 0.587 + b * 0.114) > 160 ? '#111' : '#fff'; };
+// ---- line-ups (3 of 5 skaters dress at a time) and energy (turbo tires players out) ----
+function autoLineup(t, energy) {
+  const R = roster(game.defs[t]).skaters;
+  return R.map((p, i) => i).sort((a, b) => (energy[b] - energy[a]) || (rSum(R[b]) - rSum(R[a]))).slice(0, 3).sort((a, b) => a - b);
+}
+function freshGameState() {
+  game.energy = [0, 1].map(t => roster(game.defs[t]).skaters.map(() => 1));
+  game.pgst = [0, 1].map(t => roster(game.defs[t]).skaters.map(() => ({ g: 0, s: 0, h: 0 })));
+  game.dressed = [0, 1].map(t => roster(game.defs[t]).skaters.map(() => false));
+  game.lineup = [autoLineup(0, game.energy[0]), autoLineup(1, game.energy[1])];
+}
+function restBetweenPeriods() {
+  for (let t = 0; t < 2; t++) game.energy[t] = game.energy[t].map((e, i) => Math.min(1, e + (game.lineup[t].includes(i) ? 0.15 : 0.6)));
+}
 function applyTeams() {
   const D = game.diff = DIFFS[DIFF_NAMES[game.diffIdx]];
   for (let t = 0; t < 2; t++) {
-    const T = game.defs[t], R = roster(T); TEAM_COLORS[t] = T.colors;
+    const T = game.defs[t], R = roster(T), kit = kitOf(T, game.awayTeam === t); TEAM_COLORS[t] = kit;
+    if (!game.lineup || !game.energy || game.energy[t].length !== R.skaters.length) freshGameState();
     teams[t].forEach((s, i) => {
-      const p = R.skaters[i], r = p.r;
-      Object.assign(s, { first: p.first, last: p.last, num: p.num, pos: p.pos,
-        spdMul: (1 + (r.spd - 6) * 0.03) * (t === 1 ? D.cpuSpd : 1),
-        shtBonus: (r.sht - 6) * 1.6,
+      const ri = game.lineup[t][i], p = R.skaters[ri], r = p.r;
+      game.dressed[t][ri] = true;
+      Object.assign(s, { first: p.first, last: p.last, num: p.num, pos: p.pos, ri, gst: game.pgst[t][ri],
+        spdMul: (1 + (r.spd - 6) * 0.02) * (t === 1 ? D.cpuSpd : 1),     // narrow range so slow teams stay playable
+        shtBonus: (r.sht - 6) * 1.2,
         chkMul: 1 + (r.chk - 6) * 0.07, chkRes: 1 + (r.chk - 6) * 0.04,
         aimNoise: (t === 1 ? D.aim : 0.5) * (1.4 - r.sht * 0.06) });
-      s.mesh.userData.jersey.color.setHex(T.colors.jersey); s.mesh.userData.helm.color.setHex(T.colors.helmet);
-      if (s.rig) { s.rig.setColors(T.colors, T.style); s.rig.setLook(rigLookOf(p, false)); }
+      s.mesh.userData.jersey.color.setHex(kit.jersey); s.mesh.userData.helm.color.setHex(kit.helmet);
+      if (s.rig) { s.rig.setColors(kit, T.style); s.rig.setLook(rigLookOf(p, false)); }
     });
     const G = R.goalie, g = goalies[t], gm = (1 + (G.r.gol - 6) * 0.06) * (t === 1 ? D.cpuGoalie : D.myGoalie);
     Object.assign(g, { first: G.first, last: G.last, num: G.num, pos: 'G',
-      spd: CFG.GOALIE_SPD * gm, react: CFG.GOALIE_REACT * gm, saveR: CFG.GOALIE_SAVE_R + (G.r.gol - 6) * 0.018 + (gm - 1) * 0.08 });
-    g.mesh.userData.jersey.color.setHex(T.colors.jersey);
-    if (g.rig) { g.rig.setColors(T.colors, T.style); g.rig.setLook(rigLookOf(G, true)); }
+      spd: CFG.GOALIE_SPD * gm, react: CFG.GOALIE_REACT * gm, saveR: CFG.GOALIE_SAVE_R + (G.r.gol - 6) * 0.03 + (gm - 1) * 0.15 });
+    g.mesh.userData.jersey.color.setHex(kit.jersey);
+    if (g.rig) { g.rig.setColors(kit, T.style); g.rig.setLook(rigLookOf(G, true)); }
   }
 }
 const setState = s => { game.state = s; game.stateT = 0; };
@@ -1501,7 +1639,7 @@ function resetPositions() {
     const s = teams[t][i], m = atkDir(t);
     Object.assign(s, { x: FO[i][0] * m, z: FO[i][1], vx: 0, vz: 0, facing: m > 0 ? 0 : Math.PI, stun: 0, flying: 0, checkT: 0, charging: false, charge: 0, shootDelay: null });
   }
-  for (const g of goalies) { g.side = -atkDir(g.team); Object.assign(g, { z: 0, trackZ: 0, hold: 0, rolled: false, passThrough: false, x: g.side * (CFG.GOAL_X - 0.8) }); }
+  for (const g of goalies) { g.side = -atkDir(g.team); Object.assign(g, { z: 0, trackZ: 0, hold: 0, rolled: false, passThrough: false, x: g.side * (CFG.GOAL_X - 0.8) }); g.trackX = g.x; g.face = [-g.side, 0]; }
   Object.assign(puck, { x: 0, z: 0, vx: 0, vz: 0, owner: null, lastTouch: null, fireTrail: 0 });
   game.goalSide = 0;
 }
@@ -1514,10 +1652,14 @@ function resetFaceoff(attract) {
 function startPlay() { setState('play'); showMsg('GO!', '', 0.8); sfx.whistle(); puck.vx = rand(-1, 1); puck.vz = rand(-2.5, 2.5); }
 
 function newGame() {
-  sfx.init(); game.menu = ''; saveSel(); applyTeams();
+  sfx.init(); game.menu = ''; saveSel();
+  if (!game.keepLineup) freshGameState(); game.keepLineup = false;
+  game.awayTeam = game.youHome ? 1 : 0;
+  game.lineup[1] = autoLineup(1, game.energy[1]);
+  applyTeams();
   game.score = [0, 0]; game.clock = CFG.PERIOD_LEN; game.overtime = false; game.paused = false;
   game.period = 1; game.flip = 1; game.shots = [0, 0]; game.hits = [0, 0]; lastHuman = null;
-  for (const s of allSkaters) { s.streak = 0; s.fire = 0; s.turbo = 1; s.gst = { g: 0, s: 0, h: 0 }; }
+  for (const s of allSkaters) { s.streak = 0; s.fire = 0; s.turbo = 1; s.otArmed = false; }
   hideOverlay(); resetFaceoff(false);
 }
 function goalScored(team, side) {
@@ -1528,7 +1670,7 @@ function goalScored(team, side) {
   if (puck.owner) puck.owner = null;
   const scorer = puck.lastTouch && puck.lastTouch.team === team ? puck.lastTouch : null;
   setState('goal'); game.scorer = scorer;
-  sfx.horn(); showMsg(fiveHole ? 'FIVE HOLE!' : 'GOAL!', 'goal', 2.2);
+  sfx.horn(); showMsg(fiveHole ? 'FIVE HOLE!' : puck.oneTimer ? 'ONE-TIMER!' : 'GOAL!', 'goal', 2.2);
   if (scorer) { showNameBar(scorer, 'GOAL', 3); scorer.gst.g++; }
   game.shake = Math.max(game.shake, 0.5);
   if (scorer) addStreak(scorer);
@@ -1536,7 +1678,7 @@ function goalScored(team, side) {
 }
 function boxScore() {
   const T = game.defs;
-  const row = t => `<tr><td style="text-align:left"><b style="color:${hex(T[t].colors.jersey === 0xeef1f5 ? T[t].colors.trim : T[t].colors.jersey)}">■</b> ${T[t].city} ${T[t].name}</td><td>${game.score[t]}</td><td>${game.shots[t]}</td><td>${game.hits[t]}</td></tr>`;
+  const row = t => `<tr><td style="text-align:left"><b style="color:${hex(lum(T[t].colors.jersey) > 200 || lum(T[t].colors.jersey) < 50 ? T[t].colors.trim : T[t].colors.jersey)}">■</b> ${T[t].city} ${T[t].name}</td><td>${game.score[t]}</td><td>${game.shots[t]}</td><td>${game.hits[t]}</td></tr>`;
   return `<table class="boxscore"><tr><th></th><th>GOALS</th><th>SHOTS</th><th>BIG HITS</th></tr>${row(0)}${row(1)}</table>`;
 }
 function endPeriod() {
@@ -1544,14 +1686,19 @@ function endPeriod() {
   const tied = game.score[0] === game.score[1];
   if (game.period >= CFG.PERIODS && !tied) { endGame(); return; }
   setState('intermission');
-  const next = game.period >= CFG.PERIODS ? 'SUDDEN-DEATH OVERTIME' : 'THE ' + PERIOD_NAMES[game.period] + ' PERIOD';
-  showOverlay(`<p class="sub">END OF THE ${PERIOD_NAMES[game.period - 1]} PERIOD</p>
-    <h1 style="font-size:clamp(36px,8vw,80px)">${game.defs[0].id} ${game.score[0]} – ${game.score[1]} ${game.defs[1].id}</h1>
-    ${boxScore()}<p class="foot">Teams switch ends.</p><p class="blink">PRESS ENTER / TAP FOR ${next}</p>`);
+  restBetweenPeriods();
+  showLineup('intermission');
 }
+function intermissionHeader() {
+  return `<p class="sub">END OF THE ${PERIOD_NAMES[game.period - 1] || 'OT'} PERIOD · TEAMS SWITCH ENDS</p>
+    <h1 class="mt">${game.defs[0].id} ${game.score[0]} – ${game.score[1]} ${game.defs[1].id}</h1>${boxScore()}`;
+}
+const nextPeriodName = () => game.period >= CFG.PERIODS ? 'OVERTIME' : PERIOD_NAMES[game.period] + ' PERIOD';
+
 function nextPeriod() {
-  hideOverlay();
+  hideOverlay(); game.menu = '';
   game.period++; game.flip = game.period % 2 === 0 ? -1 : 1;
+  game.lineup[1] = autoLineup(1, game.energy[1]); applyTeams();
   if (game.period > CFG.PERIODS) game.overtime = true; else game.clock = CFG.PERIOD_LEN;
   for (const s of allSkaters) { s.turbo = 1; s.fire = 0; s.streak = 0; }
   lastHuman = null; resetFaceoff(false);
@@ -1607,7 +1754,7 @@ overlay.addEventListener('pointerdown', e => {
   if (game.menu === 'select') {
     const a = e.target.closest('.arrow'), go = e.target.closest('[data-go]'), r = e.target.closest('.row');
     if (a) selChange(+a.dataset.row, +a.dataset.d);
-    else if (go) newGame();
+    else if (go) prepQuickGame();
     else if (e.target.closest('[data-selback]')) showMainMenu();
     else if (r) { game.selRow = +r.dataset.row; showSelect(); }
     return;
@@ -1639,12 +1786,17 @@ function showSelect() {
     ${row(0, 'YOUR TEAM', teamCard(QL[game.teamIdx[0]]))}
     ${row(1, 'OPPONENT', teamCard(QL[game.teamIdx[1]]))}
     ${row(2, 'DIFFICULTY', `<div class="diff">${DIFF_NAMES[game.diffIdx]}</div>`)}
-    <button class="go ${game.selRow === 3 ? 'focus' : ''}" data-go="1">FACE OFF!</button>
+    ${row(3, 'JERSEYS', `<div class="diff">${game.youHome ? 'YOU: HOME · COLOURS' : 'YOU: AWAY · WHITES'}</div>`)}
+    <button class="go ${game.selRow === 4 ? 'focus' : ''}" data-go="1">NEXT: LINE-UP</button>
     <button class="arrow wideb" data-selback="1">BACK TO MENU</button>
     <p class="foot">W / S choose · A / D change · ENTER start · 3 periods of ${CFG.PERIOD_LEN / 60} min</p></div>`);
 }
+function prepQuickGame() {
+  game.mode = 'quick'; freshGameState(); showLineup('pregame');
+}
 function selChange(row, d) {
   if (row === 2) game.diffIdx = (game.diffIdx + d + 3) % 3;
+  else if (row === 3) game.youHome = !game.youHome;
   else if (row < 2) {
     const n = quickList().length; let i = game.teamIdx[row];
     do { i = (i + d + n) % n; } while (i === game.teamIdx[1 - row]);   // can't play yourself
@@ -1653,11 +1805,11 @@ function selChange(row, d) {
   game.selRow = row; saveSel(); sfx.tick(); showSelect();
 }
 function selectKey(k) {
-  if (k === 'KeyW' || k === 'ArrowUp') { game.selRow = (game.selRow + 3) % 4; showSelect(); }
-  else if (k === 'KeyS' || k === 'ArrowDown') { game.selRow = (game.selRow + 1) % 4; showSelect(); }
-  else if ((k === 'KeyA' || k === 'ArrowLeft') && game.selRow < 3) selChange(game.selRow, -1);
-  else if ((k === 'KeyD' || k === 'ArrowRight') && game.selRow < 3) selChange(game.selRow, 1);
-  else if (k === 'Enter' || (k === 'Space' && game.selRow === 3)) newGame();
+  if (k === 'KeyW' || k === 'ArrowUp') { game.selRow = (game.selRow + 4) % 5; showSelect(); }
+  else if (k === 'KeyS' || k === 'ArrowDown') { game.selRow = (game.selRow + 1) % 5; showSelect(); }
+  else if ((k === 'KeyA' || k === 'ArrowLeft') && game.selRow < 4) selChange(game.selRow, -1);
+  else if ((k === 'KeyD' || k === 'ArrowRight') && game.selRow < 4) selChange(game.selRow, 1);
+  else if (k === 'Enter' || (k === 'Space' && game.selRow === 4)) prepQuickGame();
   else if (k === 'Escape') showMainMenu();
 }
 
@@ -1683,6 +1835,7 @@ function showTitle() { showMainMenu(); }
 
 // ================= RHL: MENUS · CREATE-A-TEAM · SEASON · SAVE SLOTS =================
 const RHL = { slot: -1, ed: null, diffIdx: 1, confirmDel: -1, focus: 0 };
+const HIT_LABEL = { FULL: 'FULL (BIG HITS)', LIGHT: 'LIGHT (NO KNOCKDOWNS)', OFF: 'OFF (POKE CHECKS)' };
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -1729,6 +1882,7 @@ function quickList() { return TEAMS.concat(SLOTS.filter(Boolean).map(s => s.team
 const SKATER_BUDGET = 20, R_MIN = 3;
 const skBudget = p => SKATER_BUDGET + (p.upg || 0);
 const rSum = p => p.r.spd + p.r.sht + p.r.chk;
+SLOTS.forEach(sl => { if (sl) { try { sanitizeTeam(sl.team); } catch (e) { console.warn('save check failed', e); } } });   // upgrade older 3-skater saves (never deletes a save)
 
 function makeTeam() {
   const sk = (first, last, num, pos, r, look) => ({ first, last, num, pos, r, upg: 0, look });
@@ -1737,12 +1891,16 @@ function makeTeam() {
     logo: { shape: 'circle', letter: 'R' },
     skaters: [sk('Alex', 'Hart', 9, 'C', { spd: 7, sht: 7, chk: 6 }, { skin: 0, beard: false, beardColor: 0, stick: 0 }),
               sk('Jamie', 'Reid', 19, 'W', { spd: 8, sht: 7, chk: 5 }, { skin: 2, beard: true, beardColor: 1, stick: 2 }),
-              sk('Sam', 'Boyd', 2, 'D', { spd: 6, sht: 5, chk: 9 }, { skin: 3, beard: true, beardColor: 2, stick: 1 })],
+              sk('Sam', 'Boyd', 2, 'D', { spd: 6, sht: 5, chk: 9 }, { skin: 3, beard: true, beardColor: 2, stick: 1 }),
+              sk('Taylor', 'Moss', 15, 'W', { spd: 7, sht: 6, chk: 7 }, { skin: 1, beard: false, beardColor: 4, stick: 3 }),
+              sk('Riley', 'Dunn', 4, 'D', { spd: 6, sht: 6, chk: 8 }, { skin: 4, beard: true, beardColor: 0, stick: 0 })],
     goalie: { first: 'Chris', last: 'Lund', num: 30, pos: 'G', r: { gol: 6 }, upg: 0, look: { skin: 1, beard: false, beardColor: 0, stick: 0 } } };
 }
 // check + repair a team that came from a save code or old save
 function sanitizeTeam(T) {
-  if (!T || !Array.isArray(T.skaters) || T.skaters.length !== 3 || !T.goalie) throw new Error('bad team');
+  if (!T || !Array.isArray(T.skaters) || !T.goalie) throw new Error('bad team');
+  if (T.skaters.length === 3) T.skaters.push(...makeTeam().skaters.slice(3));     // older saves had 3 skaters
+  if (T.skaters.length !== 5) throw new Error('bad team');
   const num = v => Math.max(0, Math.min(99, v | 0)), col = v => (v | 0) & 0xffffff;
   T.custom = true; T.city = cleanName(T.city) || 'My Town'; T.name = cleanName(T.name) || 'Rec Stars';
   T.id = (String(T.id || 'MYT').toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, 3);
@@ -1795,6 +1953,7 @@ function menuAct(a, d) {
   const i = d.i != null ? +d.i : -1;
   switch (a) {
     case 'main': showMainMenu(); break;
+    case 'hits': { const o = ['FULL', 'LIGHT', 'OFF']; game.hitMode = o[(o.indexOf(game.hitMode) + 1) % 3]; try { localStorage.setItem('rhl_hits', game.hitMode); } catch (e) {} showMainMenu(); RHL.focus = 2; markFocus(); break; }
     case 'quick': showSelect(); break;
     case 'season': RHL.confirmDel = -1; showSlots(); break;
     case 'sdiff': RHL.diffIdx = (RHL.diffIdx + 1) % 3; showSlots(); break;
@@ -1813,8 +1972,43 @@ function menuAct(a, d) {
     case 'buy': buyUpgrade(+d.p, d.k); break;
     case 'resume': togglePause(); break;
     case 'quit': game.paused = false; hideOverlay(); if (game.mode === 'season') showHub(RHL.slot); else showMainMenu(); break;
+    case 'luTog': case 'luAuto': case 'luGo': lineupAct(a, d); break;
     default: if (a.startsWith('ed')) edAct(a, d);
   }
+}
+
+// ---------- line-up (pick 3 of your 5 skaters) ----------
+const enCol = e => e > 0.6 ? '#3ddc84' : e > 0.35 ? '#f2c300' : '#ff4d4d';
+function showLineup(ctx) {
+  RHL.luCtx = ctx;
+  const T = game.defs[0], O = game.defs[1], R = roster(T).skaters, L = game.lineup[0], E = game.energy[0];
+  const rows = R.map((p, i) => { const on = L.includes(i), e = E[i];
+    return `<button class="lu ${on ? 'on' : ''}" data-act="luTog" data-i="${i}"><b class="lun">#${p.num}</b>
+      <span class="lnm">${esc(p.first)} ${esc(p.last)}<small>${POS_NAMES[p.pos]} · SPD ${p.r.spd} · SHT ${p.r.sht} · CHK ${p.r.chk}</small></span>
+      <span class="en" title="energy"><i style="width:${Math.round(e * 100)}%;background:${enCol(e)}"></i></span><b class="lin">${on ? 'IN' : 'BENCH'}</b></button>`; }).join('');
+  const head = ctx === 'intermission' ? intermissionHeader()
+    : `<p class="sub">${game.mode === 'season' ? esc(RHL.nextLabel || 'SEASON GAME') : 'QUICK GAME'}</p>
+       <div class="vs small">${logoSVG(T, 44)}<b>VS</b>${logoSVG(O, 44)}</div>
+       <p class="final">${esc(T.city)} ${esc(T.name)} <small>vs</small> ${esc(O.city)} ${esc(O.name)}</p>
+       <p class="foot">${game.youHome ? 'You’re HOME — wearing your colours.' : 'You’re AWAY — wearing your whites.'}</p>`;
+  showMenu('lineup', `<div class="mwrap">${head}
+    <div class="lbl">LINE-UP · PICK 3 SKATERS (${L.length}/3)</div><div class="lus">${rows}</div>
+    <p class="foot">Turbo tires players out. Benched players get their energy back${game.mode === 'season' ? ', and tiredness carries into the next game' : ''}.</p>
+    <div class="mrow"><button class="mbtn" data-act="luAuto">AUTO · MOST RESTED</button>
+      <button class="mbtn hot" data-act="luGo" ${L.length === 3 ? '' : 'disabled'}>${ctx === 'intermission' ? 'START ' + nextPeriodName() : 'FACE OFF!'}</button>
+      ${ctx === 'pregame' ? `<button class="mbtn" data-act="${game.mode === 'season' ? 'hub' : 'quick'}" data-back="1">BACK</button>` : ''}</div></div>`);
+  RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'luGo'); markFocus();
+}
+function lineupAct(a, d) {
+  const L = game.lineup[0];
+  if (a === 'luTog') { const i = +d.i, k = L.indexOf(i); if (k >= 0) L.splice(k, 1); else if (L.length < 3) { L.push(i); L.sort((x, y) => x - y); } }
+  else if (a === 'luAuto') game.lineup[0] = autoLineup(0, game.energy[0]);
+  else if (a === 'luGo') {
+    if (L.length !== 3) return;
+    if (RHL.luCtx === 'intermission') { nextPeriod(); return; }
+    game.keepLineup = true; const mode = game.mode; hideOverlay(); newGame(); game.mode = mode; return;
+  }
+  showLineup(RHL.luCtx);
 }
 
 // ---------- main menu ----------
@@ -1822,13 +2016,15 @@ function showMainMenu() {
   if (game.state !== 'title') { setState('title'); resetFaceoff(true); }
   game.mode = 'quick'; game.paused = false;
   showMenu('main', `<div class="mwrap"><h1 class="rhl">RHL</h1><p class="sub">REC HOCKEY LEAGUE · 3-ON-3</p>
-    <div class="mlist"><button class="mbtn big" data-act="season">SEASON MODE</button><button class="mbtn big" data-act="quick">QUICK GAME</button></div>
+    <div class="mlist"><button class="mbtn big" data-act="season">SEASON MODE</button><button class="mbtn big" data-act="quick">QUICK GAME</button>
+      <button class="mbtn" data-act="hits">HITTING: ${HIT_LABEL[game.hitMode]}</button></div>
     <table class="controls">
       <tr><td>WASD / ARROWS</td><td>Skate</td></tr>
-      <tr><td>SPACE</td><td>Shoot (hold to power up) · Body check without the puck</td></tr>
+      <tr><td>SPACE</td><td>Shoot (hold to power up) · Check without the puck (poke check if hitting is off)</td></tr>
       <tr><td>J</td><td>Pass · Switch player without the puck</td></tr>
       <tr><td>K</td><td>Turbo (turbo + check = huge hit)</td></tr>
     </table>
+    <p class="foot">Hold SPACE as a pass arrives = ONE-TIMER · hold W / S while shooting to pick a corner</p>
     <p class="foot">P pause · M mute · 3 big hits or goals in a row = ON FIRE</p>
     <p class="foot" id="loadNote">${RIG.ready ? 'Players &amp; animations: Quaternius (CC0)' : RIG.failed ? 'Using simple players — 3D models load when the game runs from a web server (e.g. GitHub Pages)' : 'Loading 3D players…'}</p></div>`);
 }
@@ -1914,6 +2110,7 @@ function renderEd() {
       <div class="lbl">TRIM</div>${swatches('edCol', T.colors.trim, PALETTE, 'data-k="trim"')}
       <div class="lbl">PANTS</div>${swatches('edCol', T.colors.pants, PALETTE, 'data-k="pants"')}
       <div class="lbl">HELMET</div>${swatches('edCol', T.colors.helmet, PALETTE, 'data-k="helmet"')}
+      <div class="lbl">PREVIEW</div><div class="opts"><button class="opt ${!E.away ? 'on' : ''}" data-act="edAway" data-v="0">HOME (COLOURS)</button><button class="opt ${E.away ? 'on' : ''}" data-act="edAway" data-v="1">AWAY (WHITES)</button></div>
       <div class="lbl">JERSEY STYLE</div><div class="opts">${STYLE_NAMES.map((n, k) => `<button class="opt ${T.style === k ? 'on' : ''}" data-act="edStyle" data-v="${k}">${n}</button>`).join('')}</div>
       <div class="lbl">LOGO SHAPE</div><div class="opts">${LOGO_SHAPES.map(sh => `<button class="opt logo-opt ${T.logo.shape === sh ? 'on' : ''}" data-act="edShape" data-v="${sh}">${logoSVG({ ...T, logo: { ...T.logo, shape: sh } }, 34)}</button>`).join('')}</div>`;
   } else {
@@ -1949,6 +2146,7 @@ function edAct(a, d) {
   if (a === 'edTab') E.tab = d.v;
   else if (a === 'edCol') T.colors[d.k] = PALETTE[+d.v];
   else if (a === 'edStyle') T.style = +d.v;
+  else if (a === 'edAway') E.away = d.v === '1';
   else if (a === 'edShape') T.logo.shape = d.v;
   else if (a === 'edNum' && p) p.num = (p.num + (+d.v) + 100) % 100;
   else if (a === 'edPos' && p) p.pos = d.v;
@@ -2004,7 +2202,7 @@ function pvRefresh() {
   if (!PV.r) return;
   PV.sk.root.visible = !goalie; PV.gk.root.visible = goalie;
   const r = goalie ? PV.gk : PV.sk;
-  r.setColors(T.colors, T.style); r.setLook(rigLookOf(p, goalie));
+  r.setColors(kitOf(T, !!E.away), T.style); r.setLook(rigLookOf(p, goalie));
 }
 function updatePreview(dt) {
   if (!PV.r || game.menu !== 'editor') return;
@@ -2023,7 +2221,7 @@ function newSeason(i) {
   for (let r = 0; r < 5; r++) { rounds.push([[arr[0], arr[5]], [arr[1], arr[4]], [arr[2], arr[3]]]); arr.splice(1, 0, arr.pop()); }   // round robin
   slot.season = { diffIdx: RHL.diffIdx, keys, rounds, round: 0, phase: 'regular',
     table: Object.fromEntries(keys.map(k => [k, { gp: 0, w: 0, l: 0, otl: 0, pts: 0, gf: 0, ga: 0 }])),
-    pstats: {}, gstats: {}, log: [], upg: 0, playoffs: null, champ: null, finish: null };
+    pstats: {}, gstats: {}, log: [], upg: 0, playoffs: null, champ: null, finish: null, energy: slot.team.skaters.map(() => 1) };
   saveSlots(); showHub(i);
 }
 function standings(S) {
@@ -2033,11 +2231,12 @@ function standings(S) {
 function nextGame(slot) {
   const S = slot.season; if (!S) return null;
   const vs = m => m[0] === 'YOU' ? m[1] : m[0];
-  if (S.phase === 'regular') return { opp: vs(S.rounds[S.round].find(m => m.includes('YOU'))), label: `GAME ${S.round + 1} OF 5` };
+  const seed = k => standings(S).indexOf(k);
+  if (S.phase === 'regular') return { opp: vs(S.rounds[S.round].find(m => m.includes('YOU'))), label: `GAME ${S.round + 1} OF 5`, home: S.round % 2 === 0 };
   if (S.phase === 'playoffs') {
     const P = S.playoffs;
-    if (P.stage === 'semi') return { opp: vs(P.semis.find(m => m.includes('YOU'))), label: 'SEMIFINAL' };
-    if (P.stage === 'final') return { opp: vs(P.final), label: 'REC CUP FINAL' };
+    if (P.stage === 'semi') { const o = vs(P.semis.find(m => m.includes('YOU'))); return { opp: o, label: 'SEMIFINAL', home: seed('YOU') < seed(o) }; }
+    if (P.stage === 'final') { const o = vs(P.final); return { opp: o, label: 'REC CUP FINAL', home: seed('YOU') < seed(o) }; }
   }
   return null;
 }
@@ -2050,17 +2249,18 @@ function simScore(A, B, playoff) {
   return { ga, gb, ot };
 }
 // made-up but believable stat lines for a simulated game
-function simLines(T, goals, oppGoals) {
-  const R = roster(T), sk = R.skaters, pick = w => { let t = Math.random() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) { t -= w[i]; if (t <= 0) return i; } return 0; };
+function simLines(T, goals, oppGoals, dressed) {
+  const R = roster(T), all = R.skaters, idx = dressed || all.map((p, i) => i), sk = idx.map(i => all[i]), pick = w => { let t = Math.random() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) { t -= w[i]; if (t <= 0) return i; } return 0; };
   const lines = sk.map(() => ({ g: 0, s: 0, h: 0 }));
   for (let k = 0; k < goals; k++) lines[pick(sk.map(p => p.r.sht + 2))].g++;
   const shots = goals + poisson(7); for (let k = 0; k < shots - goals; k++) lines[pick(sk.map(p => p.r.sht + p.r.spd))].s++;
   lines.forEach(l => l.s += l.g);
   const hits = poisson(2.5); for (let k = 0; k < hits; k++) lines[pick(sk.map(p => p.r.chk * p.r.chk))].h++;
-  return { sk: lines, gk: { sa: oppGoals + poisson(8), ga: oppGoals } };
+  const full = all.map(() => null); idx.forEach((ri, j) => full[ri] = lines[j]);     // benched players: no line
+  return { sk: full, gk: { sa: oppGoals + poisson(8), ga: oppGoals } };
 }
 function addLines(S, key, L) {
-  L.sk.forEach((l, i) => { const k = key + ':' + i, P = S.pstats[k] || (S.pstats[k] = { g: 0, s: 0, h: 0, gp: 0 }); P.g += l.g; P.s += l.s; P.h += l.h; P.gp++; });
+  L.sk.forEach((l, i) => { if (!l) return; const k = key + ':' + i, P = S.pstats[k] || (S.pstats[k] = { g: 0, s: 0, h: 0, gp: 0 }); P.g += l.g; P.s += l.s; P.h += l.h; P.gp++; });
   const G = S.gstats[key] || (S.gstats[key] = { sa: 0, ga: 0, gp: 0 }); G.sa += Math.max(L.gk.sa, L.gk.ga); G.ga += L.gk.ga; G.gp++;
 }
 function recordResult(slot, a, b, ga, gb, ot, La, Lb) {
@@ -2109,19 +2309,28 @@ function finishUserGame(ga, gb, ot, La, Lb) {
   saveSlots();
   return { won, ot, pts, ga, gb, opp, label: ng.label };
 }
+function seasonEnergy(S, n) { if (!S.energy || S.energy.length !== n) S.energy = Array(n).fill(1); return S.energy; }
 function playSeasonGame() {
-  const slot = SLOTS[RHL.slot], ng = nextGame(slot); if (!ng) return;
-  game.mode = 'season'; game.diffIdx = slot.season.diffIdx;
+  const slot = SLOTS[RHL.slot], S = slot.season, ng = nextGame(slot); if (!ng) return;
+  game.mode = 'season'; game.diffIdx = S.diffIdx; game.youHome = ng.home; RHL.nextLabel = ng.label + (ng.home ? ' · HOME' : ' · AWAY');
   game.defs = [slot.team, teamByKey(slot, ng.opp)];
-  hideOverlay(); overlay.classList.remove('menu'); newGame(); game.mode = 'season';
+  freshGameState();
+  game.energy[0] = seasonEnergy(S, slot.team.skaters.length).slice();          // tiredness carries over from last game
+  game.lineup[0] = autoLineup(0, game.energy[0]);
+  showLineup('pregame');
 }
 function simSeasonGame() {
-  const slot = SLOTS[RHL.slot], ng = nextGame(slot); if (!ng) return;
+  const slot = SLOTS[RHL.slot], S = slot.season, ng = nextGame(slot); if (!ng) return;
+  const E = seasonEnergy(S, slot.team.skaters.length), dressed = (game.defs = [slot.team, slot.team], autoLineup(0, E));
   const r = simScore(slot.team, teamByKey(slot, ng.opp));
-  showPostgame(finishUserGame(r.ga, r.gb, r.ot), true);
+  const La = simLines(slot.team, r.ga, r.gb, dressed);
+  S.energy = E.map((e, i) => dressed.includes(i) ? Math.min(1, e - 0.3 + 0.45) : 1);
+  showPostgame(finishUserGame(r.ga, r.gb, r.ot, La), true);
 }
 function seasonEndGame() {     // from endGame() when a season game finishes
-  const L = t => ({ sk: teams[t].map(s => ({ ...s.gst })), gk: { sa: game.shots[1 - t], ga: game.score[1 - t] } });
+  const L = t => ({ sk: game.pgst[t].map((st, i) => game.dressed[t][i] ? { ...st } : null), gk: { sa: game.shots[1 - t], ga: game.score[1 - t] } });
+  const S = SLOTS[RHL.slot].season;
+  S.energy = game.energy[0].map((e, i) => game.dressed[0][i] ? Math.min(1, e + 0.45) : 1);   // overnight rest
   showPostgame(finishUserGame(game.score[0], game.score[1], game.overtime, L(0), L(1)), false);
 }
 function showPostgame(res, simmed) {
@@ -2148,7 +2357,7 @@ function showHub(i) {
   const teamCell = k => { const X = teamByKey(slot, k); return `<span class="tcell">${logoSVG(X, 22)} ${esc(X.city)} ${esc(X.name)}</span>`; };
   let next;
   if (ng) { const O = teamByKey(slot, ng.opp);
-    next = `<div class="next"><span class="lbl">${ng.label}</span><div class="vs small">${logoSVG(T, 44)}<b>VS</b>${logoSVG(O, 44)}</div>
+    next = `<div class="next"><span class="lbl">${ng.label} · ${ng.home ? 'HOME (COLOURS)' : 'AWAY (WHITES)'}</span><div class="vs small">${logoSVG(T, 44)}<b>VS</b>${logoSVG(O, 44)}</div>
       <b>${esc(O.city)} ${esc(O.name)}</b><small>${esc(O.blurb || '')}</small>
       <div class="mrow"><button class="mbtn hot" data-act="play">PLAY GAME</button><button class="mbtn" data-act="sim">SIM GAME</button></div></div>`;
   } else {
@@ -2166,9 +2375,11 @@ function showHub(i) {
     ${st.map((k, n) => { const r = S.table[k]; return `<tr class="${k === 'YOU' ? 'me' : ''} ${n === 3 ? 'cut' : ''}"><td>${n + 1}</td><td style="text-align:left">${teamCell(k)}</td><td>${r.gp}</td><td>${r.w}</td><td>${r.l}</td><td>${r.otl}</td><td><b>${r.pts}</b></td><td>${r.gf}</td><td>${r.ga}</td></tr>`; }).join('')}</table>`;
   const ps = k => S.pstats[k] || { g: 0, s: 0, h: 0, gp: 0 }, gs = S.gstats.YOU || { sa: 0, ga: 0 };
   const svp = g => g.sa ? (1 - g.ga / g.sa).toFixed(3).replace(/^0/, '') : '—';
-  const mine = `<table class="tbl"><tr><th>#</th><th style="text-align:left">PLAYER</th><th>POS</th><th>SPD</th><th>SHT</th><th>CHK</th><th>G</th><th>SHOTS</th><th>HITS</th></tr>
-    ${R.skaters.map((p, k) => { const x = ps('YOU:' + k); return `<tr><td>${p.num}</td><td style="text-align:left">${esc(p.first)} ${esc(p.last)}</td><td>${p.pos}</td><td>${p.r.spd}</td><td>${p.r.sht}</td><td>${p.r.chk}</td><td><b>${x.g}</b></td><td>${x.s}</td><td>${x.h}</td></tr>`; }).join('')}
-    <tr><td>${R.goalie.num}</td><td style="text-align:left">${esc(R.goalie.first)} ${esc(R.goalie.last)}</td><td>G</td><td colspan="3">GOL ${R.goalie.r.gol}</td><td colspan="3">SV% ${svp(gs)}</td></tr></table>`;
+  const EN = seasonEnergy(S, R.skaters.length);
+  const mine = `<table class="tbl"><tr><th>#</th><th style="text-align:left">PLAYER</th><th>POS</th><th>SPD</th><th>SHT</th><th>CHK</th><th>GP</th><th>G</th><th>SHOTS</th><th>HITS</th><th>ENERGY</th></tr>
+    ${R.skaters.map((p, k) => { const x = ps('YOU:' + k), e = EN[k]; return `<tr><td>${p.num}</td><td style="text-align:left">${esc(p.first)} ${esc(p.last)}</td><td>${p.pos}</td><td>${p.r.spd}</td><td>${p.r.sht}</td><td>${p.r.chk}</td><td>${x.gp}</td><td><b>${x.g}</b></td><td>${x.s}</td><td>${x.h}</td>
+      <td><span class="en sm"><i style="width:${Math.round(e * 100)}%;background:${enCol(e)}"></i></span></td></tr>`; }).join('')}
+    <tr><td>${R.goalie.num}</td><td style="text-align:left">${esc(R.goalie.first)} ${esc(R.goalie.last)}</td><td>G</td><td colspan="4">GOL ${R.goalie.r.gol}</td><td colspan="4">SV% ${svp(gs)}</td></tr></table>`;
   const all = [];
   for (const k of S.keys) roster(teamByKey(slot, k)).skaters.forEach((p, n) => all.push({ k, p, s: ps(k + ':' + n) }));
   const lead = (f, lab) => all.slice().sort((a, b) => b.s[f] - a.s[f]).slice(0, 3).filter(x => x.s[f] > 0)
@@ -2189,7 +2400,7 @@ function showHub(i) {
 // ---------- upgrades ----------
 const upCost = v => v >= 8 ? 2 : 1;
 function buyUpgrade(pi, k) {
-  const slot = SLOTS[RHL.slot], S = slot.season, T = slot.team, p = pi === 3 ? T.goalie : T.skaters[pi];
+  const slot = SLOTS[RHL.slot], S = slot.season, T = slot.team, p = pi === 9 ? T.goalie : T.skaters[pi];
   const v = p.r[k], c = upCost(v);
   if (v >= 10 || S.upg < c) return;
   p.r[k]++; p.upg = (p.upg || 0) + 1; S.upg -= c; saveSlots(); showUpgrades();
@@ -2202,7 +2413,7 @@ function showUpgrades() {
         <button class="mbtn sm" data-act="buy" data-p="${pi}" data-k="${k}" ${ok ? '' : 'disabled'}>${v >= 10 ? 'MAX' : `+1 (${c} PT${c > 1 ? 'S' : ''})`}</button></div>`; }).join('')}</div>`;
   showMenu('upg', `<div class="mwrap wide"><h1 class="mt">UPGRADES</h1><p class="final hotx">${S.upg} POINTS TO SPEND</p>
     <p class="foot">Earn points every game: win +3, OT loss +2, loss +1, +1 per goal (max 3), +2 for a playoff win. Ratings of 8+ cost 2 points.</p>
-    <div class="upgrid">${T.skaters.map((p, k) => row(p, k, [['spd', 'SPD'], ['sht', 'SHT'], ['chk', 'CHK']])).join('')}${row(T.goalie, 3, [['gol', 'GOL']])}</div>
+    <div class="upgrid">${T.skaters.map((p, k) => row(p, k, [['spd', 'SPD'], ['sht', 'SHT'], ['chk', 'CHK']])).join('')}${row(T.goalie, 9, [['gol', 'GOL']])}</div>
     <div class="mrow"><button class="mbtn hot" data-act="hub" data-back="1">DONE</button></div></div>`);
 }
 
@@ -2230,6 +2441,10 @@ function updateHUD() {
   setHud('period', 'text', game.overtime ? 'SUDDEN DEATH' : PERIOD_NAMES[game.period - 1] + ' PERIOD');
   const h = game.human;
   setHud('turboBar', 'width', ((h ? h.turbo : 1) * 100).toFixed(0) + '%');
+  const en = h && game.energy && h.ri != null ? game.energy[0][h.ri] : 1;
+  setHud('energyBar', 'width', (en * 100).toFixed(0) + '%');
+  setHud('energyBar', 'background', en > 0.6 ? '#3ddc84' : en > 0.35 ? '#f2c300' : '#ff4d4d');
+  setHud('tiredTag', 'text', en < 0.35 ? 'TIRED' : '');
   setHud('chargeWrap', 'opacity', h && h.charging ? '1' : '0');
   setHud('chargeBar', 'width', ((h && h.charging ? h.charge : 0) * 100).toFixed(0) + '%');
 }
@@ -2255,7 +2470,7 @@ function syncSkater(s, dt) {
 }
 function syncGoalie(g, dt) {
   if (g.rig) return syncRigGoalie(g, dt);
-  g.mesh.position.set(g.x, 0, g.z); g.mesh.rotation.y = g.side > 0 ? -Math.PI : 0;
+  g.mesh.position.set(g.x, 0, g.z); g.mesh.rotation.y = g.face ? -Math.atan2(g.face[1], g.face[0]) : (g.side > 0 ? -Math.PI : 0);
   const b = g.mesh.userData.body;
   b.position.y += ((g.saveAnim > 0 ? -0.2 : 0) - b.position.y) * Math.min(1, 15 * dt);
 }
@@ -2277,10 +2492,14 @@ function syncRigSkater(s, dt) {
     lean = 0;
   } else {
     s.knockdown = false;
-    const loco = sp < 1.0 ? 'Idle_Loop' : (s.turboOn || sp > 10.5) ? 'Sprint_Loop' : 'Jog_Fwd_Loop';
-    const k = loco === 'Idle_Loop' ? 1 : loco === 'Sprint_Loop' ? clamp(sp / 13, 0.6, 1.15) : clamp(sp / 10, 0.45, 0.95);
+    const e = game.energy && s.ri != null ? game.energy[s.team][s.ri] : 1, tired = e < 0.35;
+    const glide = sp > 1.0 && (s.inputMag || 0) < 0.2 && !s.turboOn;          // coasting: no stride
+    const loco = sp < 1.0 || glide ? 'Idle_Loop' : (s.turboOn || sp > 8.2) ? 'Sprint_Loop' : 'Jog_Fwd_Loop';
+    let k = loco === 'Idle_Loop' ? 1 : loco === 'Sprint_Loop' ? clamp(sp / 10, 0.6, 1.1) : clamp(sp / 7.8, 0.4, 0.92);
+    if (tired) k *= 0.85;
     r.playLayers(loco, 'Pistol_Aim_Down', k);
-    lean = s.checkT > 0 ? 0.38 : loco === 'Idle_Loop' ? 0.12 : 0.22;
+    lean = s.checkT > 0 ? 0.38 : glide ? 0.3 : loco === 'Idle_Loop' ? 0.12 : 0.22;
+    if (tired) lean += 0.1;
   }
   // where the stick blade goes (player-local space; +x forward, +z = right side)
   const bt = r.bladeTarget;
@@ -2299,7 +2518,7 @@ function syncRigSkater(s, dt) {
 }
 function syncRigGoalie(g, dt) {
   const r = g.rig;
-  r.root.position.set(g.x, 0, g.z); r.root.rotation.y = g.side > 0 ? Math.PI : 0;
+  r.root.position.set(g.x, 0, g.z); r.root.rotation.y = g.face ? -Math.atan2(g.face[1], g.face[0]) : (g.side > 0 ? Math.PI : 0);
   r.root.updateMatrixWorld();
   r.playLayers('Crouch_Idle_Loop', 'Pistol_Aim_Down');
   _tv.set(puck.x, 0.25, puck.z); r.root.worldToLocal(_tv);
@@ -2331,6 +2550,14 @@ function syncVisuals(dt) {
     if (h.switchPulse > 0) h.switchPulse -= dt;
     humanRing.scale.setScalar(h.charging ? 1 + h.charge * 0.5 + Math.sin(time * 30) * 0.05 : 1 + Math.max(0, h.switchPulse || 0) * 2.2);
     humanArrow.position.set(h.x, 2.75 + Math.sin(time * 6) * 0.12, h.z);
+  }
+  // shot target: shows which corner you're aiming at while winding up (or waiting on a one-timer)
+  const aiming = h && game.state === 'play' && h.charging && (puck.owner === h || h.otArmed);
+  aimMarker.visible = !!aiming;
+  if (aiming) {
+    const atk = atkDir(h.team), z = aimFor(h, readMove());
+    aimMarker.position.set(atk * (CFG.GOAL_X - 0.05), 0.45, z); aimMarker.rotation.y = -atk * Math.PI / 2;
+    aimMarker.scale.setScalar(0.9 + Math.sin(time * 14) * 0.1);
   }
   for (const n of nets) n.light.material.color.setHex(game.goalSide === n.side && Math.sin(time * 18) > 0 ? 0xff2020 : 0x440000);
 }
