@@ -1,8 +1,10 @@
-Rink Wreckers 3v3
+RHL — Rec Hockey League (3-on-3 arcade hockey)
+
+All teams, players and the league are fictional.
 
 Player model + beard: "Universal Base Characters" by Quaternius — CC0 1.0 (public domain)
-Animations:   "Universal Animation Library" by Quaternius — CC0 1.0 (public domain)
+Animations:            "Universal Animation Library" by Quaternius — CC0 1.0 (public domain)
 https://quaternius.com  ·  https://www.patreon.com/quaternius
 
 Changes made for this game: textures resized, animations trimmed to the ones used,
-retargeted to the character's rest pose, uniforms/helmet/stick added in code.
+retargeted to the character's rest pose; uniforms, helmets and sticks added in code.
