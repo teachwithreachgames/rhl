@@ -172,7 +172,8 @@
   .final{font-size:clamp(20px,4vw,34px)}
   .controls{border-collapse:collapse;font-family:system-ui,sans-serif;font-size:14px;background:#0008;border:2px solid #fff3;border-radius:8px}
   .controls td{padding:5px 12px;text-align:left}
-  .controls td:first-child{color:#ffd000;font-family:'Bungee',Impact,sans-serif}
+  .controls td:nth-child(-n+2){color:#ffd000;font-family:'Bungee',Impact,sans-serif;font-size:12px;white-space:nowrap}
+  .controls th{font-family:'Bungee',Impact,sans-serif;font-weight:normal;font-size:10px;color:#9ad3ff;padding:6px 12px 0;text-align:left}
   .foot{font-family:system-ui,sans-serif;font-size:12px;color:#fff8}
   .blink{animation:blink 1s steps(2) infinite}
   @keyframes blink{50%{opacity:0}}
@@ -1001,13 +1002,14 @@ function ember(x, y, z) { spawnP(x + rand(-0.3, 0.3), y, z + rand(-0.3, 0.3), ra
 const keys = {}, touchAct = {}, latch = {}, stick = { x: 0, z: 0 };
 const KEYMAP = { Space: 'shoot', KeyJ: 'pass', KeyK: 'turbo' };   // WASD / arrows move
 const ACTS = ['shoot', 'pass', 'turbo'];
-function act(n) { if (touchAct[n]) return true; for (const k in KEYMAP) if (KEYMAP[k] === n && keys[k]) return true; return false; }
+function act(n) { if (touchAct[n] || (typeof pad !== 'undefined' && pad.act[n])) return true; for (const k in KEYMAP) if (KEYMAP[k] === n && keys[k]) return true; return false; }
 const pressed = n => { if (!latch[n]) return false; latch[n] = false; return true; };   // a press is used up once read (stops double switches)
 function readMove() {
   let x = 0, z = 0;
   if (keys.KeyA || keys.ArrowLeft) x -= 1; if (keys.KeyD || keys.ArrowRight) x += 1;
   if (keys.KeyW || keys.ArrowUp) z -= 1; if (keys.KeyS || keys.ArrowDown) z += 1;
   x += stick.x; z += stick.z;
+  if (typeof pad !== 'undefined') { x += pad.x; z += pad.z; }
   const m = Math.hypot(x, z); if (m > 1) { x /= m; z /= m; }
   return { x, z };
 }
@@ -1211,6 +1213,7 @@ function doHit(a, b) {
   game.shake = Math.max(game.shake, Math.min(0.9, power / 20));
   sfx.hit(power);
   game.hits[a.team]++; if (a.gst) a.gst.h++; showNameBar(a, 'BIG HIT', 1.4);
+  if (a.team === 0 || b.team === 0) rumble(b.team === 0 ? 1 : 0.7, 0.6, b.team === 0 ? 320 : 220);
   showMsg(pick(['BIG HIT!', 'CRUSHED!', 'BOOM!', 'LIT UP!', 'WRECKED!']), 'hit', 1.1);
   addStreak(a); if (b.fire <= 0) b.streak = 0;
   return true;
@@ -1233,7 +1236,7 @@ function boardSmash(s, b) {
   const bx = s.x + b.nx * CFG.SK_R, bz = s.z + b.nz * CFG.SK_R;
   if (imp > 11 && bz < CFG.HZ - 1) {
     burstShards(bx, 1.7, bz, b.nx, b.nz); sfx.glass(); game.shake = Math.max(game.shake, 0.8);
-    showMsg('INTO THE GLASS!', 'hit', 1.2);
+    showMsg('INTO THE GLASS!', 'hit', 1.2); rumble(1, 1, 380);
   } else { sfx.board(imp); burstSnow(bx, bz, 8, imp); game.shake = Math.max(game.shake, 0.35); }
 }
 
@@ -1823,6 +1826,7 @@ function goalScored(team, side) {
   if (puck.owner) puck.owner = null;
   const scorer = puck.lastTouch && puck.lastTouch.team === team ? puck.lastTouch : null;
   setState('goal'); game.scorer = scorer;
+  rumble(team === 0 ? 0.5 : 0.25, 0.8, team === 0 ? 600 : 250);
   sfx.horn(); showMsg(fiveHole ? 'FIVE HOLE!' : puck.oneTimer ? 'ONE-TIMER!' : 'GOAL!', 'goal', 2.2);
   if (scorer) { showNameBar(scorer, 'GOAL', 3); scorer.gst.g++; }
   game.shake = Math.max(game.shake, 0.5);
@@ -2174,12 +2178,15 @@ function showMainMenu() {
       <button class="mbtn" data-act="hits">HITTING: ${HIT_LABEL[game.hitMode]}</button>
       <button class="mbtn" data-act="replays">GOAL REPLAYS: ${game.replays}</button></div>
     <table class="controls">
-      <tr><td>WASD / ARROWS</td><td>Skate</td></tr>
-      <tr><td>SPACE</td><td>Shoot (hold to power up) · Check without the puck (poke check if hitting is off)</td></tr>
-      <tr><td>J</td><td>Pass · Switch player without the puck</td></tr>
-      <tr><td>K</td><td>Turbo (turbo + check = huge hit)</td></tr>
+      <tr><th>KEYBOARD</th><th>CONTROLLER</th><th></th></tr>
+      <tr><td>WASD / ARROWS</td><td>LEFT STICK / D-PAD</td><td>Skate</td></tr>
+      <tr><td>SPACE</td><td>A / ✕</td><td>Shoot (hold to power up) · Check without the puck (poke check if hitting is off)</td></tr>
+      <tr><td>J</td><td>X / □</td><td>Pass · Switch player without the puck</td></tr>
+      <tr><td>K</td><td>RT / R2 (or B / ○)</td><td>Turbo (turbo + check = huge hit)</td></tr>
+      <tr><td>P</td><td>START</td><td>Pause</td></tr>
     </table>
-    <p class="foot">Hold SPACE as a pass arrives = ONE-TIMER · hold W / S while shooting to pick a corner</p>
+    <p class="foot" id="padNote">${typeof activePad === 'function' && activePad() ? '🎮 Controller connected' : 'Got a controller? Plug it in (or pair it) and press any button.'}</p>
+    <p class="foot">Hold SHOOT as a pass arrives = ONE-TIMER · hold up / down while shooting to pick a corner</p>
     <p class="foot">P pause · M mute · 3 big hits or goals in a row = ON FIRE</p>
     <p class="foot" id="loadNote">${RIG.ready ? 'Players &amp; animations: Quaternius (CC0)' : RIG.failed ? 'Using simple players — 3D models load when the game runs from a web server (e.g. GitHub Pages)' : 'Loading 3D players…'}</p></div>`);
 }
@@ -2816,6 +2823,60 @@ function onResize() {
 }
 addEventListener('resize', () => { onResize(); if (game.menu === 'editor') pvResize(); });
 
+// ---------------- GAMEPAD (Xbox / PlayStation / most USB + Bluetooth pads, "standard" layout) ----------------
+// In play: left stick or D-pad skate · A/✕ shoot+check · X/□ pass+switch · RT/R2, B/○ or RB/R1 turbo · START pause · BACK/SHARE mute
+// In menus: stick / D-pad move · A/✕ select · B/○ back · START select
+const pad = { x: 0, z: 0, act: {}, prev: [], nav: '', navT: 0, connected: false, id: '', rumbleOK: true };
+const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+function activePad() {
+  const list = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const g of list) if (g && g.connected) return g;
+  return null;
+}
+const sendKey = code => { dispatchEvent(new KeyboardEvent('keydown', { code })); dispatchEvent(new KeyboardEvent('keyup', { code })); };
+function pollPad(dt) {
+  const g = activePad();
+  if (!g) { if (pad.connected) { pad.connected = false; pad.x = pad.z = 0; pad.act = {}; } return; }
+  if (!pad.connected || pad.id !== g.id) { pad.connected = true; pad.id = g.id; pad.prev = []; if (game.state !== 'title' || !game.menu) showMsg('CONTROLLER READY', '', 1.2); }
+  const b = i => !!(g.buttons[i] && (g.buttons[i].pressed || g.buttons[i].value > 0.4));
+  const down = i => b(i) && !pad.prev[i];
+  // left stick with a round dead zone, rescaled so small pushes still feel smooth
+  let ax = g.axes[0] || 0, az = g.axes[1] || 0; const m = Math.hypot(ax, az), DZ = 0.22;
+  if (m < DZ) { ax = az = 0; } else { const k = Math.min(1, (m - DZ) / (1 - DZ)) / m; ax *= k; az *= k; }
+  if (b(BTN.LEFT)) ax = -1; if (b(BTN.RIGHT)) ax = 1; if (b(BTN.UP)) az = -1; if (b(BTN.DOWN)) az = 1;
+  const inMenu = !!game.menu || ['over', 'intermission', 'title'].includes(game.state);
+  if (down(BTN.BACK)) sfx.toggleMute();
+  if (inMenu) {
+    pad.x = pad.z = 0; pad.act = {};
+    // stick / D-pad → arrow keys, with key-repeat when held
+    const dir = Math.abs(az) > 0.6 && Math.abs(az) >= Math.abs(ax) ? (az < 0 ? 'ArrowUp' : 'ArrowDown') : Math.abs(ax) > 0.6 ? (ax < 0 ? 'ArrowLeft' : 'ArrowRight') : '';
+    if (dir && dir !== pad.nav) { sendKey(dir); pad.navT = 0.38; }
+    else if (dir) { pad.navT -= dt; if (pad.navT <= 0) { sendKey(dir); pad.navT = 0.14; } }
+    pad.nav = dir;
+    if (down(BTN.A)) sendKey('Enter');
+    if (down(BTN.START)) sendKey(game.menu === 'pause' ? 'KeyP' : 'Enter');
+    if (down(BTN.B)) sendKey('Escape');
+  } else {
+    pad.nav = '';
+    pad.x = ax; pad.z = az;
+    pad.act.shoot = b(BTN.A); pad.act.pass = b(BTN.X);
+    pad.act.turbo = b(BTN.RT) || b(BTN.B) || b(BTN.RB);
+    if (down(BTN.A)) { latch.shoot = true; skipReplay(); }
+    if (down(BTN.X)) { latch.pass = true; skipReplay(); }
+    if (down(BTN.START)) sendKey('KeyP');
+    if (pad.act.shoot || pad.act.pass || pad.act.turbo || m > DZ) sfx.init();
+  }
+  pad.prev = g.buttons.map((x, i) => b(i));
+}
+// a short buzz on big moments (Chrome/Edge; quietly does nothing where unsupported)
+function rumble(strong, weak, ms) {
+  const g = activePad(), v = g && g.vibrationActuator;
+  if (!v || !pad.rumbleOK || !v.playEffect) return;
+  try { v.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {}); } catch (e) { pad.rumbleOK = false; }
+}
+addEventListener('gamepadconnected', () => { const n = $('padNote'); if (n) n.textContent = '🎮 Controller connected'; });
+addEventListener('gamepaddisconnected', () => { const n = $('padNote'); if (n) n.textContent = ''; });
+
 // ---------------- MAIN LOOP ----------------
 let last = performance.now();
 function loop(now) {
@@ -2823,6 +2884,7 @@ function loop(now) {
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) return; if (dt > 0.05) dt = 0.05;
   time += dt; let visDt = dt;
+  pollPad(dt);
   if (!game.paused) {
     game.stateT += dt;
     switch (game.state) {
