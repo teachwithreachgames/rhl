@@ -284,10 +284,10 @@ const TEAMS = [
     stats: { spd: 7, sht: 10, chk: 5, gol: 5 },
     blurb: 'Snipers. Will score from anywhere.',
     skaters: [['Gord', 'MacLeod', 19, 'C'], ['Luc', 'Thibault', 27, 'W'], ['Danny', 'Okafor', 88, 'W'], ['Finn', 'Walsh', 14, 'C'], ['Marco', 'Silva', 2, 'D']], goalie: ['Benny', 'Kwan', 30] },
-  { id: 'PRP', city: 'Prairie', name: 'Plowboys', style: 2,
+  { id: 'PRP', city: 'Prairie', name: 'Harvesters', style: 2,
     colors: { jersey: 0xb3261e, trim: 0xf3e6c8, pants: 0x3a1410, helmet: 0xf3e6c8 },
     stats: { spd: 5, sht: 6, chk: 8, gol: 7 },
-    blurb: 'Hard-working farm boys. Grinders.',
+    blurb: 'Hard-working farm crew. Grinders.',
     skaters: [['Wade', 'Lindqvist', 24, 'C'], ['Curtis', 'Hamm', 6, 'D'], ['Jory', 'Sawchenko', 12, 'W'], ['Lyle', 'Hanson', 18, 'W'], ['Tate', 'Bergen', 5, 'D']], goalie: ['Big Ed', 'Dutka', 29] },
   { id: 'FBF', city: 'Frostbite', name: 'Foxes', style: 1,
     colors: { jersey: 0xeef1f5, trim: 0xd8402b, pants: 0x2a3a55, helmet: 0xd8402b },
@@ -307,7 +307,7 @@ const W_ROSTERS = {
 TEAMS.forEach((T, i) => { T.ti = i; T.gender = 'M'; });
 const TEAMS_W = TEAMS.map((T, i) => {
   const [sk, g] = W_ROSTERS[T.id];
-  return { ...T, ti: i, gender: 'F', blurb: T.blurb.replace('farm boys', 'farm crew'),
+  return { ...T, ti: i, gender: 'F', blurb: T.blurb,
     skaters: T.skaters.map((p, k) => [sk[k][0], sk[k][1], p[2], p[3]]), goalie: [g[0], g[1], T.goalie[2]] };
 });
 const LEAGUES = {
@@ -1874,7 +1874,7 @@ function awayColors(T) {
   const dark = lum(c.trim) < lum(c.pants) ? c.trim : c.pants;
   return { jersey: dark, trim: 0xf2f3f5, pants: c.pants, helmet: c.helmet };
 }
-const kitOf = (T, away) => away ? awayColors(T) : T.colors;
+const kitOf = (T, away) => away ? (T.away || awayColors(T)) : T.colors;     // created teams can design their own away kit
 function rigLookOf(p, goalie) {
   if (p.rigLook) return p.rigLook;
   const L = p.look || {};
@@ -2327,6 +2327,7 @@ function sanitizeTeam(T) {
   T.id = (String(T.id || 'MYT').toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, 3);
   T.style = Math.max(0, Math.min(3, T.style | 0)); T.blurb = 'Your team.';
   T.colors = { jersey: col(T.colors && T.colors.jersey), trim: col(T.colors && T.colors.trim), pants: col(T.colors && T.colors.pants), helmet: col(T.colors && T.colors.helmet) };
+  if (T.away && typeof T.away === 'object') T.away = { jersey: col(T.away.jersey), trim: col(T.away.trim), pants: col(T.away.pants), helmet: col(T.away.helmet) }; else delete T.away;
   T.logo = { shape: LOGO_SHAPES.includes(T.logo && T.logo.shape) ? T.logo.shape : 'circle', letter: String((T.logo && T.logo.letter) || 'R').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'R' };
   const fixLook = L => ({ skin: Math.max(0, Math.min(SKIN_TONES.length - 1, (L && L.skin) | 0)), beard: !!(L && L.beard),
     beardColor: Math.max(0, Math.min(BEARD_COLORS.length - 1, (L && L.beardColor) | 0)), stick: Math.max(0, Math.min(STICK_STYLES.length - 1, (L && L.stick) | 0)) });
@@ -2536,15 +2537,18 @@ function renderEd() {
     .map(([k, l]) => `<button class="tab ${E.tab === k ? 'on' : ''}" data-act="edTab" data-v="${k}">${l}</button>`).join('');
   let h = '';
   if (E.tab === 'team') {
+    const K = kitOf(T, !!E.away);
     h = `<div class="grid2"><label>City<input data-f="city" maxlength="14" value="${esc(T.city)}"></label>
       <label>Team name<input data-f="name" maxlength="14" value="${esc(T.name)}"></label>
       <label>Short name (3 letters)<input data-f="id" maxlength="3" value="${esc(T.id)}"></label>
       <label>Logo letter(s)<input data-f="logo" maxlength="2" value="${esc(T.logo.letter)}"></label></div>
-      <div class="lbl">JERSEY</div>${swatches('edCol', T.colors.jersey, PALETTE, 'data-k="jersey"')}
-      <div class="lbl">TRIM</div>${swatches('edCol', T.colors.trim, PALETTE, 'data-k="trim"')}
-      <div class="lbl">PANTS</div>${swatches('edCol', T.colors.pants, PALETTE, 'data-k="pants"')}
-      <div class="lbl">HELMET</div>${swatches('edCol', T.colors.helmet, PALETTE, 'data-k="helmet"')}
-      <div class="lbl">PREVIEW</div><div class="opts"><button class="opt ${!E.away ? 'on' : ''}" data-act="edAway" data-v="0">HOME (COLOURS)</button><button class="opt ${E.away ? 'on' : ''}" data-act="edAway" data-v="1">AWAY (WHITES)</button></div>
+      <div class="lbl">KIT</div><div class="opts"><button class="opt ${!E.away ? 'on' : ''}" data-act="edAway" data-v="0">HOME KIT</button><button class="opt ${E.away ? 'on' : ''}" data-act="edAway" data-v="1">AWAY KIT</button>
+        ${E.away && T.away ? '<button class="opt" data-act="edAwayAuto">RESET TO AUTO WHITES</button>' : ''}</div>
+      <p class="foot" style="text-align:left">${E.away ? (T.away ? 'Your own away kit — worn in road games.' : 'Away kit is automatic whites with your trim. Pick any colour below to design your own.') : 'Worn at home. The away kit is set separately.'}</p>
+      <div class="lbl">${E.away ? 'AWAY ' : ''}JERSEY</div>${swatches('edCol', K.jersey, PALETTE, 'data-k="jersey"')}
+      <div class="lbl">${E.away ? 'AWAY ' : ''}TRIM</div>${swatches('edCol', K.trim, PALETTE, 'data-k="trim"')}
+      <div class="lbl">${E.away ? 'AWAY ' : ''}PANTS</div>${swatches('edCol', K.pants, PALETTE, 'data-k="pants"')}
+      <div class="lbl">${E.away ? 'AWAY ' : ''}HELMET</div>${swatches('edCol', K.helmet, PALETTE, 'data-k="helmet"')}
       <div class="lbl">JERSEY STYLE</div><div class="opts">${STYLE_NAMES.map((n, k) => `<button class="opt ${T.style === k ? 'on' : ''}" data-act="edStyle" data-v="${k}">${n}</button>`).join('')}</div>
       <div class="lbl">LOGO SHAPE</div><div class="opts">${LOGO_SHAPES.map(sh => `<button class="opt logo-opt ${T.logo.shape === sh ? 'on' : ''}" data-act="edShape" data-v="${sh}">${logoSVG({ ...T, logo: { ...T.logo, shape: sh } }, 34)}</button>`).join('')}</div>`;
   } else {
@@ -2579,7 +2583,8 @@ function edInput(el) {
 function edAct(a, d) {
   const E = RHL.ed, T = E.team, p = edPlayer();
   if (a === 'edTab') E.tab = d.v;
-  else if (a === 'edCol') T.colors[d.k] = PALETTE[+d.v];
+  else if (a === 'edCol') { if (E.away) { if (!T.away) T.away = { ...awayColors(T) }; T.away[d.k] = PALETTE[+d.v]; } else T.colors[d.k] = PALETTE[+d.v]; }
+  else if (a === 'edAwayAuto') delete T.away;
   else if (a === 'edStyle') T.style = +d.v;
   else if (a === 'edAway') E.away = d.v === '1';
   else if (a === 'edShape') T.logo.shape = d.v;
