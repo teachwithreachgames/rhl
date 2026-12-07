@@ -250,6 +250,7 @@ const CFG = {
   PERIODS: 3, PERIOD_LEN: 120, OT_LEN: 90,   // overtime is 90 s of sudden death, then a shootout
   GRAV: 16, CROSSBAR: 1.2,          // puck height: gravity, top of the net
   HIGH_MISS: 0.14, HIGH_NARROW: 0.86,  // top-shelf shots: chance they sail over · how much narrower the goalie is up high      // three 2-minute periods, then sudden-death overtime
+  PUCK_VIS_R: 0.11,                 // how big the puck LOOKS (collision size is PUCK_R)
   PUCK_R: 0.2, SK_R: 0.6, GOALIE_R: 0.8, GOALIE_SAVE_R: 0.82, GOALIE_BODY: 0.33,   // SAVE_R = half-width of the blocking body, BODY = its thickness
   MAX_SPD: 7, TURBO_SPD: 10,        // skating speeds (lower = slower, more controlled game)
   GOALIE_SPD: 5.2, GOALIE_REACT: 7.5, FIVE_HOLE: 0.1,
@@ -1109,8 +1110,12 @@ const goalies = [new Goalie(0), new Goalie(1)];   // goalies[0] defends x<0, goa
 const chaser = [null, null];
 
 const puck = { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, px: 0, pz: 0, owner: null, lastTouch: null, fireTrail: 0 };
-const puckMesh = new THREE.Mesh(new THREE.CylinderGeometry(CFG.PUCK_R, CFG.PUCK_R, 0.09, 16), new THREE.MeshLambertMaterial({ color: 0x111111 }));
+// the puck is drawn smaller than its collision size (CFG.PUCK_R) so it looks right next to the sticks; gameplay is unchanged
+const puckMesh = new THREE.Mesh(new THREE.CylinderGeometry(CFG.PUCK_VIS_R, CFG.PUCK_VIS_R, CFG.PUCK_VIS_R * 0.5, 20), new THREE.MeshLambertMaterial({ color: 0x111111 }));
 puckMesh.castShadow = true; scene.add(puckMesh);
+// faint halo on the ice under the puck: easy to follow from the game camera, and it marks where a high shot is
+const puckHalo = new THREE.Mesh(new THREE.CircleGeometry(0.24, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.16, depthWrite: false }));
+puckHalo.rotation.x = -Math.PI / 2; scene.add(puckHalo);
 
 const humanRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32), new THREE.MeshBasicMaterial({ color: 0xffd000 }));
 humanRing.rotation.x = -Math.PI / 2; scene.add(humanRing);
@@ -3176,7 +3181,8 @@ function syncVisuals(dt) {
   for (const s of allSkaters) { const v = !soShooter || s === soShooter; if (s.rig) s.rig.root.visible = v; else s.mesh.visible = v; }
   document.body.classList.toggle('so', game.state === 'shootout');
   for (const g of goalies) syncGoalie(g, dt);
-  puckMesh.position.set(puck.x, 0.05 + (puck.y || 0), puck.z);
+  puckMesh.position.set(puck.x, CFG.PUCK_VIS_R * 0.25 + 0.005 + (puck.y || 0), puck.z);
+  puckHalo.position.set(puck.x, 0.012, puck.z); puckHalo.scale.setScalar(1 + Math.min(1, (puck.y || 0) * 0.6)); puckHalo.material.opacity = 0.16 / (1 + (puck.y || 0));
   const h = game.human, showH = h && !['title', 'over', 'replay'].includes(game.state) && !(game.state === 'shootout' && (!game.so || h !== game.so.shooter));
   humanRing.visible = humanArrow.visible = !!showH;
   if (showH) {
