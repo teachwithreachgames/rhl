@@ -116,7 +116,7 @@
   .tbl tr.me td{background:#ffd00022}.tbl tr.cut td{border-bottom:2px dashed #ffd00088}
   .tcell{display:inline-flex;align-items:center;gap:6px}
   .bracket{display:flex;flex-direction:column;gap:4px;width:100%;font-family:system-ui,sans-serif;font-size:13px;background:#0008;border-radius:8px;padding:8px}
-  .bracket .fin{color:#ffd000}
+  .bracket .fin{color:#ffd000}.bracket .ser{display:inline-block;min-width:34px;text-align:center;color:#fff}
   .leaders{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;text-align:left}
   .leaders > div{background:#0008;border-radius:8px;padding:8px;font-family:system-ui,sans-serif;font-size:13px;display:flex;flex-direction:column;gap:4px}
   .leaders .me{color:#ffd000}.leaders > div > div{display:flex;align-items:center;gap:6px}
@@ -2470,7 +2470,7 @@ function seasonStatus(slot) {
   const t = S.table.YOU, rec = `${t.w}-${t.l}-${t.otl}, ${t.pts} PTS`;
   if (S.phase === 'done') return S.champ === 'YOU' ? `🏆 Rec Cup champions (${rec})` : `Season over · ${rec}`;
   if (S.phase === 'playoffs') return `Playoffs · ${rec}`;
-  return `Game ${S.round + 1} of 5 · ${rec}`;
+  return `Game ${Math.min(S.round, userGames(S) - 1) + 1} of ${userGames(S)} · ${rec}`;
 }
 function showSlots() {
   const cards = SLOTS.map((slot, i) => {
@@ -2484,7 +2484,7 @@ function showSlots() {
       <button class="mbtn ${RHL.confirmDel === i ? 'warn' : ''}" data-act="del" data-i="${i}">${RHL.confirmDel === i ? 'CONFIRM DELETE' : 'DELETE'}</button></div></div>`;
   }).join('');
   showMenu('slots', `<div class="mwrap wide"><h1 class="mt">SEASON MODE</h1>
-    <p class="foot">Create a team, then play a 5-game ${LG().id} season. Top 4 make the playoffs for the Rec Cup.</p>
+    <p class="foot">Create a team, then play a 6-game ${LG().id} season against every club. Top 4 make the best-of-3 playoffs for the Rec Cup.</p>
     ${cards}
     <div class="mrow"><button class="mbtn" data-act="sdiff">NEW SEASON DIFFICULTY: ${DIFF_NAMES[RHL.diffIdx]}</button>
       <button class="mbtn" data-act="import">LOAD SAVE CODE</button><button class="mbtn" data-act="main" data-back="1">BACK</button></div>
@@ -2654,9 +2654,13 @@ function updatePreview(dt) {
 const teamByKey = (slot, k) => k === 'YOU' ? slot.team : leagueTeams().find(T => T.id === k);
 function newSeason(i) {
   const slot = SLOTS[i]; RHL.slot = i;
-  const others = leagueTeams().map(T => T.id).sort(() => Math.random() - 0.5).slice(0, 5);
-  const keys = ['YOU', ...others], arr = keys.slice(), rounds = [];
-  for (let r = 0; r < 5; r++) { rounds.push([[arr[0], arr[5]], [arr[1], arr[4]], [arr[2], arr[3]]]); arr.splice(1, 0, arr.pop()); }   // round robin
+  // every preset club joins you: 7 teams, round robin over 7 rounds, each team plays 6 games and sits out once.
+  // Your bye is scheduled last, so your 6 games come first and the final round is simulated before the playoffs.
+  const others = leagueTeams().map(T => T.id).sort(() => Math.random() - 0.5);
+  const keys = ['YOU', ...others], arr = [...keys, 'BYE'], all = [];
+  for (let r = 0; r < arr.length - 1; r++) { all.push([0, 1, 2, 3].map(i => [arr[i], arr[arr.length - 1 - i]])); arr.splice(1, 0, arr.pop()); }
+  const rounds = all.map(rd => rd.filter(m => !m.includes('BYE')));
+  rounds.sort((x, y) => (x.some(m => m.includes('YOU')) ? 0 : 1) - (y.some(m => m.includes('YOU')) ? 0 : 1));
   slot.season = { diffIdx: RHL.diffIdx, keys, rounds, round: 0, phase: 'regular',
     table: Object.fromEntries(keys.map(k => [k, { gp: 0, w: 0, l: 0, otl: 0, pts: 0, gf: 0, ga: 0 }])),
     pstats: {}, gstats: {}, log: [], upg: 0, playoffs: null, champ: null, finish: null, energy: slot.team.skaters.map(() => 1) };
@@ -2666,15 +2670,36 @@ function standings(S) {
   return S.keys.slice().sort((a, b) => { const A = S.table[a], B = S.table[b];
     return B.pts - A.pts || B.w - A.w || (B.gf - B.ga) - (A.gf - A.ga) || B.gf - A.gf; });
 }
+// ---- best-of-3 playoff series: a = higher seed (home in games 1 and 3) ----
+const PO_WINS = 2;
+const mkSeries = (a, b) => ({ a, b, wa: 0, wb: 0 });
+const serIn = (x, k) => x.a === k || x.b === k;
+const serWinner = x => x.wa >= PO_WINS ? x.a : x.wb >= PO_WINS ? x.b : null;
+const serGame = x => x.wa + x.wb;                                  // games played so far
+function serAdd(x, winner) { if (winner === x.a) x.wa++; else x.wb++; }
+function userGames(S) { return S.rounds.filter(rd => rd.some(m => m.includes('YOU'))).length; }
+// saves from before best-of-3 playoffs stored single games: convert them
+function migrateSeason(S) {
+  const P = S && S.playoffs; if (!P || !Array.isArray(P.semis[0])) return;
+  const fin = Array.isArray(P.final) ? P.final : null;
+  P.semis = P.semis.map(m => { const x = mkSeries(m[0], m[1]); if (fin) { if (fin.includes(m[0])) x.wa = PO_WINS; else if (fin.includes(m[1])) x.wb = PO_WINS; } return x; });
+  P.final = fin ? mkSeries(fin[0], fin[1]) : null;
+  if (P.final && S.champ) serAdd(P.final, S.champ), serAdd(P.final, S.champ);
+}
+function seriesNote(x, you) {   // "SERIES TIED 1–1", "YOU LEAD 1–0" …
+  const mine = x.a === you ? x.wa : x.wb, theirs = x.a === you ? x.wb : x.wa;
+  return mine === theirs ? `SERIES TIED ${mine}–${theirs}` : mine > theirs ? `YOU LEAD ${mine}–${theirs}` : `YOU TRAIL ${mine}–${theirs}`;
+}
 function nextGame(slot) {
-  const S = slot.season; if (!S) return null;
+  const S = slot.season; if (!S) return null; migrateSeason(S);
   const vs = m => m[0] === 'YOU' ? m[1] : m[0];
-  const seed = k => standings(S).indexOf(k);
-  if (S.phase === 'regular') return { opp: vs(S.rounds[S.round].find(m => m.includes('YOU'))), label: `GAME ${S.round + 1} OF 5`, home: S.round % 2 === 0 };
+  if (S.phase === 'regular') return { opp: vs(S.rounds[S.round].find(m => m.includes('YOU'))), label: `GAME ${S.round + 1} OF ${userGames(S)}`, home: S.round % 2 === 0 };
   if (S.phase === 'playoffs') {
-    const P = S.playoffs;
-    if (P.stage === 'semi') { const o = vs(P.semis.find(m => m.includes('YOU'))); return { opp: o, label: 'SEMIFINAL', home: seed('YOU') < seed(o) }; }
-    if (P.stage === 'final') { const o = vs(P.final); return { opp: o, label: 'REC CUP FINAL', home: seed('YOU') < seed(o) }; }
+    const P = S.playoffs, x = P.stage === 'semi' ? P.semis.find(m => serIn(m, 'YOU')) : P.stage === 'final' ? P.final : null;
+    if (!x) return null;
+    const n = serGame(x), higher = x.a === 'YOU';
+    return { opp: x.a === 'YOU' ? x.b : x.a, label: `${P.stage === 'semi' ? 'SEMIFINAL' : 'REC CUP FINAL'} · GAME ${n + 1}`,
+      series: n ? seriesNote(x, 'YOU') : 'BEST OF 3', home: n === 1 ? !higher : higher };
   }
   return null;
 }
@@ -2714,17 +2739,21 @@ function recordResult(slot, a, b, ga, gb, ot, La, Lb) {
   S.log.push({ phase: S.phase, a, b, ga, gb, ot });
 }
 function simMatch(slot, a, b) { const r = simScore(teamByKey(slot, a), teamByKey(slot, b)); recordResult(slot, a, b, r.ga, r.gb, r.ot); return r.ga > r.gb ? a : b; }
+function simSeriesGame(slot, x) { if (!serWinner(x)) serAdd(x, simMatch(slot, x.a, x.b)); }
+function simSeries(slot, x) { while (!serWinner(x)) simSeriesGame(slot, x); return serWinner(x); }
+function makeFinal(S, w1, w2) { const st = standings(S); return st.indexOf(w1) < st.indexOf(w2) ? mkSeries(w1, w2) : mkSeries(w2, w1); }
 function finishPlayoffsWithout(slot) {          // sim whatever is left once you're out
   const S = slot.season, P = S.playoffs;
-  if (P.stage === 'semi') { P.final = P.semis.map(m => simMatch(slot, m[0], m[1])); P.stage = 'final'; }
-  if (P.stage === 'final') { S.champ = simMatch(slot, P.final[0], P.final[1]); P.stage = 'done'; }
+  if (P.stage === 'semi') { const [w1, w2] = P.semis.map(x => simSeries(slot, x)); P.final = makeFinal(S, w1, w2); P.stage = 'final'; }
+  if (P.stage === 'final') { S.champ = simSeries(slot, P.final); P.stage = 'done'; }
   S.phase = 'done';
 }
 function startPlayoffs(slot) {
   const S = slot.season, st = standings(S);
   S.finish = st.indexOf('YOU') + 1;
-  S.playoffs = { stage: 'semi', semis: [[st[0], st[3]], [st[1], st[2]]], final: null };
-  if (S.finish > 4) { S.phase = 'playoffs'; finishPlayoffsWithout(slot); } else S.phase = 'playoffs';
+  S.playoffs = { stage: 'semi', semis: [mkSeries(st[0], st[3]), mkSeries(st[1], st[2])], final: null };
+  S.phase = 'playoffs';
+  if (S.finish > 4) finishPlayoffsWithout(slot);
 }
 // called after you play (or sim) your game
 function finishUserGame(ga, gb, ot, La, Lb) {
@@ -2733,19 +2762,34 @@ function finishUserGame(ga, gb, ot, La, Lb) {
   recordResult(slot, 'YOU', opp, ga, gb, ot, La, Lb);
   let pts = (won ? 3 : ot ? 2 : 1) + Math.min(3, ga) + (wasPlayoff && won ? 2 : 0);
   S.upg += pts;
+  let note = '', madePlayoffs = false;
   if (S.phase === 'regular') {
     for (const m of S.rounds[S.round]) if (!m.includes('YOU')) simMatch(slot, m[0], m[1]);
     S.round++;
-    if (S.round >= 5) startPlayoffs(slot);
+    while (S.round < S.rounds.length && !S.rounds[S.round].some(m => m.includes('YOU'))) {   // your bye week: the others play
+      for (const m of S.rounds[S.round]) simMatch(slot, m[0], m[1]);
+      S.round++;
+    }
+    if (S.round >= S.rounds.length) { startPlayoffs(slot); madePlayoffs = S.finish <= 4; if (!madePlayoffs) note = `You finished ${ord(S.finish)} — out of the playoffs.`; }
   } else {
-    const P = S.playoffs;
+    const P = S.playoffs, x = P.stage === 'semi' ? P.semis.find(m => serIn(m, 'YOU')) : P.final;
+    serAdd(x, won ? 'YOU' : opp);
+    const w = serWinner(x);
     if (P.stage === 'semi') {
-      const other = P.semis.find(m => !m.includes('YOU')), w2 = simMatch(slot, other[0], other[1]);
-      if (won) { P.final = ['YOU', w2]; P.stage = 'final'; } else { P.final = [opp, w2]; finishPlayoffsWithout(slot); }
-    } else if (P.stage === 'final') { S.champ = won ? 'YOU' : opp; P.stage = 'done'; S.phase = 'done'; }
+      const other = P.semis.find(m => m !== x);
+      simSeriesGame(slot, other);                                 // the other semifinal keeps pace, game for game
+      if (w) {
+        const w2 = simSeries(slot, other); P.final = makeFinal(S, w, w2);
+        if (w === 'YOU') { P.stage = 'final'; note = `You win the series ${x.a === 'YOU' ? x.wa : x.wb}–${x.a === 'YOU' ? x.wb : x.wa}! On to the Rec Cup Final.`; }
+        else { P.stage = 'final'; finishPlayoffsWithout(slot); note = 'Eliminated in the semifinal.'; }
+      } else note = seriesNote(x, 'YOU').replace('YOU', 'You').toLowerCase().replace(/^./, c => c.toUpperCase()) + ' in the series.';
+    } else {
+      if (w) { S.champ = w; P.stage = 'done'; S.phase = 'done'; }
+      else note = seriesNote(x, 'YOU').replace('YOU', 'You').toLowerCase().replace(/^./, c => c.toUpperCase()) + ' in the final.';
+    }
   }
   saveSlots();
-  return { won, ot, pts, ga, gb, opp, label: ng.label };
+  return { won, ot, pts, ga, gb, opp, label: ng.label, note, madePlayoffs };
 }
 function seasonEnergy(S, n) { if (!S.energy || S.energy.length !== n) S.energy = Array(n).fill(1); return S.energy; }
 function playSeasonGame() {
@@ -2776,7 +2820,8 @@ function showPostgame(res, simmed) {
   if (game.state !== 'title') { setState('title'); resetFaceoff(true); }
   let extra = '';
   if (S.phase === 'done') extra = S.champ === 'YOU' ? '<p class="final">🏆 REC CUP CHAMPIONS! 🏆</p>' : `<p class="final">Season over — ${esc(teamByKey(slot, S.champ).city)} won the Rec Cup.</p>`;
-  else if (S.phase === 'playoffs' && S.playoffs.stage === 'semi' && S.round >= 5 && res.label.startsWith('GAME')) extra = `<p class="final">You finished ${ord(S.finish)} — you’re in the playoffs!</p>`;
+  else if (res.madePlayoffs) extra = `<p class="final">You finished ${ord(S.finish)} — you’re in the playoffs! Semifinals are best of 3.</p>`;
+  if (res.note && !extra) extra = `<p class="final">${esc(res.note)}</p>`;
   showMenu('post', `<div class="mwrap"><p class="sub">${res.label} · ${simmed ? 'SIMULATED' : 'FINAL'}${res.ot ? ' (OT)' : ''}</p>
     <div class="vs">${logoSVG(T, 64)}<h1 class="${res.won ? '' : 'lose'}" style="font-size:clamp(40px,9vw,84px)">${res.ga} – ${res.gb}</h1>${logoSVG(O, 64)}</div>
     <p class="final">${res.won ? 'WIN' : res.ot ? 'OVERTIME LOSS' : 'LOSS'} vs ${esc(O.city)} ${esc(O.name)}</p>
@@ -2795,7 +2840,7 @@ function showHub(i) {
   const teamCell = k => { const X = teamByKey(slot, k); return `<span class="tcell">${logoSVG(X, 22)} ${esc(X.city)} ${esc(X.name)}</span>`; };
   let next;
   if (ng) { const O = teamByKey(slot, ng.opp);
-    next = `<div class="next"><span class="lbl">${ng.label} · ${ng.home ? 'HOME (COLOURS)' : 'AWAY (WHITES)'}</span><div class="vs small">${logoSVG(T, 44)}<b>VS</b>${logoSVG(O, 44)}</div>
+    next = `<div class="next"><span class="lbl">${ng.label} · ${ng.home ? 'HOME (COLOURS)' : 'AWAY (WHITES)'}${ng.series ? ' · ' + ng.series : ''}</span><div class="vs small">${logoSVG(T, 44)}<b>VS</b>${logoSVG(O, 44)}</div>
       <b>${esc(O.city)} ${esc(O.name)}</b><small>${esc(O.blurb || '')}</small>
       <div class="mrow"><button class="mbtn hot" data-act="play">PLAY GAME</button><button class="mbtn" data-act="sim">SIM GAME</button></div></div>`;
   } else {
@@ -2805,9 +2850,11 @@ function showHub(i) {
       <small>You finished ${ord(S.finish || st.indexOf('YOU') + 1)} in the regular season.</small>
       <div class="mrow"><button class="mbtn hot" data-act="newseason" data-i="${i}">NEW SEASON</button></div></div>`;
   }
-  const P = S.playoffs, bracket = P ? `<div class="lbl">PLAYOFFS</div><div class="bracket">
-      ${P.semis.map(m => `<div>${teamCell(m[0])} <small>vs</small> ${teamCell(m[1])}</div>`).join('')}
-      ${P.final ? `<div class="fin">FINAL: ${teamCell(P.final[0])} <small>vs</small> ${teamCell(P.final[1])}</div>` : ''}
+  migrateSeason(S);
+  const serRow = x => `${teamCell(x.a)} <b class="ser">${x.wa}–${x.wb}</b> ${teamCell(x.b)}`;
+  const P = S.playoffs, bracket = P ? `<div class="lbl">PLAYOFFS · BEST OF 3</div><div class="bracket">
+      ${P.semis.map(x => `<div>SEMI: ${serRow(x)}</div>`).join('')}
+      ${P.final ? `<div class="fin">FINAL: ${serRow(P.final)}</div>` : ''}
       ${S.champ ? `<div class="fin">🏆 ${teamCell(S.champ)}</div>` : ''}</div>` : '';
   const table = `<table class="tbl"><tr><th></th><th style="text-align:left">TEAM</th><th>GP</th><th>W</th><th>L</th><th>OTL</th><th>PTS</th><th>GF</th><th>GA</th></tr>
     ${st.map((k, n) => { const r = S.table[k]; return `<tr class="${k === 'YOU' ? 'me' : ''} ${n === 3 ? 'cut' : ''}"><td>${n + 1}</td><td style="text-align:left">${teamCell(k)}</td><td>${r.gp}</td><td>${r.w}</td><td>${r.l}</td><td>${r.otl}</td><td><b>${r.pts}</b></td><td>${r.gf}</td><td>${r.ga}</td></tr>`; }).join('')}</table>`;
@@ -2828,7 +2875,7 @@ function showHub(i) {
     <div class="hubhead">${logoSVG(T, 64)}<div><h1 class="mt">${esc(T.city)} ${esc(T.name)}</h1>
       <small>${t.w}-${t.l}-${t.otl} · ${t.pts} PTS · ${DIFF_NAMES[S.diffIdx]}</small></div></div>
     ${next}${bracket}
-    <div class="lbl">${LG().id} STANDINGS</div>${table}<p class="foot">Top 4 make the playoffs.</p>
+    <div class="lbl">${LG().id} STANDINGS</div>${table}<p class="foot">Top 4 make the playoffs · semifinals and final are best of 3.</p>
     <div class="lbl">YOUR TEAM</div>${mine}
     <div class="leaders"><div><span class="lbl">GOALS</span>${lead('g')}</div><div><span class="lbl">BIG HITS</span>${lead('h')}</div><div><span class="lbl">SAVE %</span>${gk}</div></div>
     <div class="mrow"><button class="mbtn ${S.upg ? 'hot' : ''}" data-act="upg">UPGRADES (${S.upg} PTS)</button><button class="mbtn" data-act="edit" data-i="${i}">EDIT TEAM</button>
