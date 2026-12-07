@@ -8,3 +8,7 @@ https://quaternius.com  ·  https://www.patreon.com/quaternius
 
 Changes made for this game: textures resized, animations trimmed to the ones used,
 retargeted to the character's rest pose; uniforms, helmets and sticks added in code.
+
+Hockey stick: "Hockey Stick" by tech.service.allwe on Sketchfab — CC BY 4.0
+https://sketchfab.com/3d-models/hockey-stick-be29b5b1c1fb4a9fa2ba0809adf554dc
+(textures resized; recoloured per player in code)

@@ -642,7 +642,8 @@ function clipsFrom(anims, out) {
 const gltfGet = url => new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
 function loadRig(onReady, onFail) {
   if (!THREE.GLTFLoader || !THREE.SkeletonUtils) { RIG.failed = true; onFail && onFail('loader missing'); return; }
-  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null)]).then(([p, a, b]) => {
+  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null)]).then(([p, a, b, st]) => {
+    if (st) st.scene.traverse(o => { if (o.isMesh && !RIG.stick) RIG.stick = o; });
     RIG.scene = RIG.M.scene = p.scene;
     if (b) b.scene.traverse(o => { if (o.isMesh && !RIG.beard) RIG.beard = o; });
     RIG.M.extra = RIG.beard;
@@ -760,6 +761,29 @@ function buildStick(style, goalie) {
   return { group, shaft, knob, blade, bladeLen: bl, mats: { shaftMat, graphicMat, tapeMat } };
 }
 
+// Player stick from a model ("Hockey Stick" by tech.service.allwe, CC BY 4.0). Model space is centimetres:
+// butt end at y=-15, shaft up +y, blade at the top. Landmarks below were measured from the mesh.
+const STICK_M = {
+  heel: new THREE.Vector3(-1, 157.5, 0),                          // where the shaft meets the blade's ice edge
+  edge: new THREE.Vector3(-0.779, 0.627, 0),                      // along the ice edge, heel → toe
+  up: new THREE.Vector3(-0.627, -0.779, 0),                       // across the blade, ice edge → top edge
+  grip: new THREE.Vector3(0, -6, 0),                              // top hand, just below the butt end
+  len: 0.25,                                                      // blade length in world units (after scaling)
+  S: 0.0105,                                                      // centimetres → world units
+};
+function buildModelStick(style) {
+  const mesh = new THREE.Mesh(RIG.stick.geometry, RIG.stick.material.clone());
+  const u = { uShaft: { value: new THREE.Color(style.shaft) }, uTape: { value: new THREE.Color(style.tape) } };
+  mesh.material.onBeforeCompile = sh => {                         // recolour: dark parts = shaft colour, light parts = tape
+    Object.assign(sh.uniforms, u);
+    sh.fragmentShader = 'uniform vec3 uShaft, uTape;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { float l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = mix(uShaft, uTape, smoothstep(0.4, 0.65, l)); }`);
+  };
+  mesh.material.customProgramCacheKey = () => 'stickModel';
+  mesh.castShadow = true; mesh.matrixAutoUpdate = false;
+  const group = new THREE.Group(); group.add(mesh);
+  return { group, model: mesh, bladeLen: STICK_M.len, mats: { shaftMat: { color: u.uShaft.value }, graphicMat: { color: new THREE.Color() }, tapeMat: { color: u.uTape.value } } };
+}
 // Pick a varied look per player: skin tone, beard (and its colour), stick colours
 // new tones go on the END so saved players keep theirs; SKIN_ORDER is how the editor lists them (light → dark)
 // each tone: [tint r,g,b] and, for the light tones, [skin colour r,g,b, blend] (the texture's base skin is fairly dark, so a tint
@@ -808,7 +832,7 @@ function rigProps(colors, goalie, look) {
     g.userData.headExtras = [cage];
   } else g.userData.headExtras = [visor];
   g.userData.helmet = helmet; g.userData.helmMat = helmMat;
-  g.userData.stick = buildStick(look.stick, goalie);
+  g.userData.stick = !goalie && RIG.stick ? buildModelStick(look.stick) : buildStick(look.stick, goalie);
   if (goalie) g.userData.gear = buildGoalieGear(colors);
   return g;
 }
@@ -896,7 +920,7 @@ class RigPlayer {
     this.lo = null; this.up = null; this.full = null; this.loName = ''; this.upName = ''; this.fullName = '';
     this.bladeTarget = new THREE.Vector3(0.95, 0.03, 0.3);
     this._v = new THREE.Vector3(); this._g = new THREE.Vector3(); this._q = new THREE.Quaternion();
-    this._post = (goalie ? ['spine_01', 'upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'] : ['spine_01', 'upperarm_r', 'lowerarm_r'])
+    this._post = (goalie || RIG.stick ? ['spine_01', 'upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'] : ['spine_01', 'upperarm_r', 'lowerarm_r'])
       .map(n => this.bones[n]).filter(Boolean);   // bones we adjust after the mixer
     this.reach = null;                             // goalie: {p: root-space point, glove: bool} to stretch toward on a save
     this._postQ = this._post.map(() => null);
@@ -997,6 +1021,7 @@ class RigPlayer {
   _poseStick(stickMode) {
     const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP;
     const goalie = stickMode === 'goalie';
+    if (st.model) return this._poseModelStick();
     const grip = this._bonePos(goalie ? 'hand_r' : 'hand_l', RigPlayer.t1);
     // blade direction: flat on the ice, continuing outward from the shaft
     const bdir = goalie ? RigPlayer.t2.set(0.15, 0, -1) : RigPlayer.t2.set(T.x - grip.x, 0, T.z - grip.z);
@@ -1019,6 +1044,31 @@ class RigPlayer {
       this.root.localToWorld(p);
       this._twoBoneIK(this.bones.upperarm_r, this.bones.lowerarm_r, this.bones.hand_r, p);
     }
+  }
+  // model stick: blade flat on the ice at the target, shaft at the stick's own angle, both hands brought onto the shaft
+  _poseModelStick() {
+    const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP, M = STICK_M;
+    const grip = this._bonePos('hand_l', RigPlayer.t1);
+    const bdir = RigPlayer.t2.set(T.x - grip.x, 0, T.z - grip.z);
+    if (bdir.lengthSq() < 1e-4) bdir.set(1, 0, 0); bdir.normalize();
+    const heel = RigPlayer.t3.copy(T).addScaledVector(bdir, -st.bladeLen * 0.45); heel.y = Math.max(0.004, T.y - 0.03);
+    // rotation taking the model's (edge, up, side) onto the world's (bdir, UP, bdir × UP)
+    const side = RigPlayer.t4.crossVectors(bdir, UP), mSide = RigPlayer.t5.crossVectors(M.edge, M.up);
+    const W = RigPlayer.m.makeBasis(bdir, UP, side), Mb = RigPlayer.m2.makeBasis(M.edge, M.up, mSide);
+    const R = W.multiply(Mb.transpose());                            // orthonormal: inverse = transpose
+    const mat = st.model.matrix;
+    mat.copy(R).scale(RigPlayer.t6.set(M.S, M.S, M.S));
+    const off = RigPlayer.t7.copy(M.heel).applyMatrix4(RigPlayer.m3.copy(mat));
+    mat.setPosition(heel.x - off.x + 0, heel.y - off.y, heel.z - off.z);
+    st.model.matrixWorldNeedsUpdate = true;
+    if (this.upLock > 0 || this.full) return;
+    // hands: top hand at the grip, bottom hand ~40% down the shaft
+    const gp = RigPlayer.t8.copy(M.grip).applyMatrix4(mat);
+    const hp = RigPlayer.t6.copy(M.heel).applyMatrix4(mat);
+    const bottom = RigPlayer.t7.copy(gp).lerp(hp, 0.36);
+    this.root.localToWorld(gp); this.root.localToWorld(bottom);
+    this._twoBoneIK(this.bones.upperarm_l, this.bones.lowerarm_l, this.bones.hand_l, gp);
+    this._twoBoneIK(this.bones.upperarm_r, this.bones.lowerarm_r, this.bones.hand_r, bottom);
   }
   _twoBoneIK(upper, lower, hand, T) {
     if (!upper || !lower || !hand) return;
@@ -1046,7 +1096,7 @@ class RigPlayer {
     bone.quaternion.copy(parentQ.invert().multiply(boneWorld));
   }
 }
-RigPlayer.UP = new THREE.Vector3(0, 1, 0); RigPlayer.DOWN = new THREE.Vector3(0, -1, 0); RigPlayer.m = new THREE.Matrix4();
+RigPlayer.UP = new THREE.Vector3(0, 1, 0); RigPlayer.DOWN = new THREE.Vector3(0, -1, 0); RigPlayer.m = new THREE.Matrix4(); RigPlayer.m2 = new THREE.Matrix4(); RigPlayer.m3 = new THREE.Matrix4();
 for (const k of ['t1','t2','t3','t4','t5','t6','t7','t8','w1','w2','w3','w4','w5','w6','w7','w8']) RigPlayer[k] = new THREE.Vector3();
 for (const k of ['q1','q2','q3']) RigPlayer[k] = new THREE.Quaternion();
 
