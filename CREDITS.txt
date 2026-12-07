@@ -1,8 +1,8 @@
-RHL — Rec Hockey League (3-on-3 arcade hockey)
+RHL — Rec Hockey League / RWHL — Rec Women's Hockey League (3-on-3 arcade hockey)
 
-All teams, players and the league are fictional.
+All teams, players and both leagues are fictional.
 
-Player model + beard: "Universal Base Characters" by Quaternius — CC0 1.0 (public domain)
+Player models (men's + women's), beard + long hair: "Universal Base Characters" by Quaternius — CC0 1.0 (public domain)
 Animations:            "Universal Animation Library" by Quaternius — CC0 1.0 (public domain)
 https://quaternius.com  ·  https://www.patreon.com/quaternius
 
