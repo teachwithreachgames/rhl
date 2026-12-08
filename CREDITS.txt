@@ -16,3 +16,8 @@ https://sketchfab.com/3d-models/hockey-stick-be29b5b1c1fb4a9fa2ba0809adf554dc
 Skates: "Hockey Skate" by HKY on Sketchfab — CC BY 4.0
 https://sketchfab.com/3d-models/hockey-skate-a419e7bf24cd423d83bb4d0d7bcdc5ad
 (one skate used, simplified from 46k to ~2.7k triangles, recoloured)
+
+Goalie mask: "Hockey Goalie Mask" by matýsek (@matyprokop09)
+  https://sketchfab.com/3d-models/hockey-goalie-mask-12fe01ffe0d4443b96292815bb79958a
+  Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Changes: simplified (about 6,000 triangles), textures removed, recoloured to team colours.

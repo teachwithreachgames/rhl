@@ -643,8 +643,9 @@ function clipsFrom(anims, out) {
 const gltfGet = url => new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
 function loadRig(onReady, onFail) {
   if (!THREE.GLTFLoader || !THREE.SkeletonUtils) { RIG.failed = true; onFail && onFail('loader missing'); return; }
-  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null), gltfGet('assets/skate.glb').catch(() => null)]).then(([p, a, b, st, sk]) => {
+  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null), gltfGet('assets/skate.glb').catch(() => null), gltfGet('assets/goalie_mask.glb').catch(() => null)]).then(([p, a, b, st, sk, gm]) => {
     if (sk) RIG.skate = prepSkate(sk.scene);
+    if (gm) RIG.mask = prepMask(gm.scene);
     if (st) st.scene.traverse(o => { if (o.isMesh && !RIG.stick) RIG.stick = o; });
     RIG.scene = RIG.M.scene = p.scene;
     if (b) b.scene.traverse(o => { if (o.isMesh && !RIG.beard) RIG.beard = o; });
@@ -851,6 +852,31 @@ const HELMET_PARTS = {
   clip: new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.4, metalness: 0.2 }),
   clear: new THREE.MeshStandardMaterial({ color: 0xeef6fb, transparent: true, opacity: 0.5, roughness: 0.08, metalness: 0, depthWrite: false }),
 };
+// Goalie mask: "Hockey Goalie Mask" by matýsek (Sketchfab, CC BY 4.0), cut from 60k to ~6k triangles.
+// Model units: face toward -x, up +y, width along z. MASK_FIT places it on the head (T-pose model space).
+const MASK_FIT = { s: 0.168, face: new THREE.Vector3(-0.56, 0.09, 0), at: new THREE.Vector3(0, 1.712, 0.112) };
+const MASK_CAGE_MAT = new THREE.MeshStandardMaterial({ color: 0x1e1f22, roughness: 0.35, metalness: 0.7 });
+function prepMask(sc) {
+  const parts = {}; sc.updateMatrixWorld(true);
+  sc.traverse(o => { if (o.isMesh) { const g = o.geometry.clone().applyMatrix4(o.matrixWorld); g.computeVertexNormals(); parts[/0$/.test(o.name) || /Object_0/.test(o.geometry.name || '') ? 'cage' : 'shell'] = g; } });
+  // the two parts: the smaller one (by bounding box) is the cage
+  const list = []; sc.traverse(o => { if (o.isMesh) list.push(o); });
+  if (list.length === 2) {
+    const size = m => { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox; return (b.max.x - b.min.x) * (b.max.y - b.min.y) * (b.max.z - b.min.z); };
+    const [a, b] = list.map(m => { const g = m.geometry.clone().applyMatrix4(m.matrixWorld); g.computeVertexNormals(); return { g, v: size(m) }; });
+    return a.v < b.v ? { cage: a.g, shell: b.g } : { cage: b.g, shell: a.g };
+  }
+  return parts;
+}
+function buildGoalieMask(helmMat) {
+  const root = new THREE.Group(), m = new THREE.Group(), F = MASK_FIT;
+  root.position.copy(F.at); root.add(m);
+  m.rotation.y = Math.PI / 2; m.scale.setScalar(F.s);                  // model -x (face) → +z
+  m.position.copy(F.face).multiplyScalar(-F.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  const shellMat = helmMat; shellMat.side = THREE.DoubleSide;
+  for (const [geo, mat] of [[RIG.mask.shell, shellMat], [RIG.mask.cage, MASK_CAGE_MAT]]) { const x = new THREE.Mesh(geo, mat); x.castShadow = true; m.add(x); }
+  return root;
+}
 // Skater helmet (from the helmet render mockup): a band around the middle with vent slots and a recessed panel,
 // a raised centre strip with grooves, rivets, square ear flaps with D-shaped holes and an open chin frame.
 // Built in a unit-sphere space, then scaled onto the head. Geometry is made once and shared by every player.
@@ -958,8 +984,11 @@ function rigProps(colors, goalie, look) {
   const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.152, 0.06, 18, 1, true, -Math.PI * 0.27, Math.PI * 0.54),
     new THREE.MeshStandardMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.13, roughness: 0.1, metalness: 0, side: THREE.DoubleSide, depthWrite: false }));
   visor.position.set(0, 1.692, 0.0); visor.scale.set(0.88, 1, 1.08);
-  if (goalie) {
-    // full goalie mask: a shell that covers the head down to the chin, plus a cage over the face
+  if (goalie && RIG.mask) {
+    // goalie mask model: shell in the team helmet colour + steel cage (fitted to the face: eyes behind the cage)
+    helmet = buildGoalieMask(helmMat); g.userData.headExtras = [];
+  } else if (goalie) {
+    // fallback: simple shell + wire cage
     helmet.geometry.dispose();
     helmet.geometry = new THREE.SphereGeometry(0.168, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.82);
     helmet.position.set(0, 1.675, -0.005); helmet.scale.set(0.95, 1.08, 1.1); helmet.rotation.x = 0;
