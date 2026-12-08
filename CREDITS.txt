@@ -21,3 +21,9 @@ Goalie mask: "Hockey Goalie Mask" by matýsek (@matyprokop09)
   https://sketchfab.com/3d-models/hockey-goalie-mask-12fe01ffe0d4443b96292815bb79958a
   Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
   Changes: simplified (about 6,000 triangles), textures removed, recoloured to team colours.
+
+Jersey: "Hockey Mammoth Jersey" by hobbesinaboxinsta
+  https://sketchfab.com/3d-models/hockey-mammoth-jersey-67cc075be98c4d969f12bb58aa341065
+  Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Changes: simplified (about 10,000 triangles), fitted and rigged to the player models, recoloured with team colours and stripes.
+  (The original was made with Meshy's AI tools, as noted on its page.)

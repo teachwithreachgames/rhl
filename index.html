@@ -628,7 +628,7 @@ function addZoneAttr(sc, map) {    // 'zone' = where this vertex would sit on th
   sc.traverse(o => {
     if (!o.isSkinnedMesh || !/SuperHero|Body/i.test(o.name) || o.geometry.attributes.zone) return;
     const pos = o.geometry.attributes.position;
-    if (!map) { o.geometry.setAttribute('zone', pos); return; }
+    if (!map) { o.geometry.setAttribute('zone', pos.clone()); return; }
     const z = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i);
@@ -640,10 +640,186 @@ function addZoneAttr(sc, map) {    // 'zone' = where this vertex would sit on th
 function clipsFrom(anims, out) {
   for (const c of anims) { out[c.name] = c; out[c.name + '_lo'] = rigSubclip(c, RIG.LOWER, true); out[c.name + '_up'] = rigSubclip(c, RIG.LOWER, false); }
 }
+// ---- body proportions: the base model is a superhero build; slim the arms, chest, lats and neck to a hockey player's ----
+const SLIM = { M: { arm: 0.78, chest: 0.84, lat: 0.74, neck: 0.86, thigh: 0.88, calf: 0.88 }, F: { arm: 0.88, chest: 0.94, lat: 0.88, neck: 0.95, thigh: 0.95, calf: 0.94 } };
+function rigBody(sc) { let b; sc.traverse(o => { if (o.isSkinnedMesh && /SuperHero|Body/i.test(o.name)) b = o; }); return b; }
+function rigLocal(sc, body) {
+  sc.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(body.matrixWorld).invert();
+  return n => new THREE.Vector3().setFromMatrixPosition(sc.getObjectByName(n).matrixWorld).applyMatrix4(inv);
+}
+function slimBody(sc, gender) {
+  const K = SLIM[gender], body = rigBody(sc), L = rigLocal(sc, body);
+  const sh = L('upperarm_l'), hand = L('hand_l'), neck = L('neck_01'), head = L('Head'), sp2 = L('spine_02'), sp3 = L('spine_03');
+  const th = L('thigh_l'), kn = L('calf_l'), ft = L('foot_l');
+  const p = body.geometry.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const ax = Math.abs(x), sg = Math.sign(x) || 1;
+    if (y > sh.y - 0.22 && ax > sh.x - 0.04 && ax < hand.x) {                          // arms: thinner around the bone
+      const t = hsm(sh.x - 0.04, sh.x + 0.05, ax) * (1 - hsm(hand.x - 0.07, hand.x - 0.01, ax)), k = 1 - (1 - K.arm) * t;
+      y = sh.y + (y - sh.y) * k; z = sh.z + (z - sh.z) * k;
+    } else if (y > sp2.y - 0.05 && y < neck.y + 0.02) {                                   // chest / back depth, lats and traps
+      const t = hsm(sp2.y - 0.05, sp2.y + 0.1, y) * (1 - hsm(neck.y - 0.04, neck.y + 0.02, y));
+      z = sp3.z + (z - sp3.z) * (1 - (1 - K.chest) * t);
+      if (ax > 0.1) { const tx = t * (1 - hsm(sh.x - 0.07, sh.x - 0.01, ax)); x = sg * (0.1 + (ax - 0.1) * (1 - (1 - K.lat) * tx)); }
+    }
+    if (y > ft.y + 0.06 && y < th.y + 0.02) {                                             // thighs and calves, around each leg's line
+      const t = y > kn.y ? hsm(kn.y + 0.02, kn.y + 0.1, y) * (1 - hsm(th.y - 0.1, th.y + 0.02, y)) : hsm(ft.y + 0.06, ft.y + 0.16, y) * (1 - hsm(kn.y - 0.1, kn.y - 0.02, y));
+      const k = 1 - (1 - (y > kn.y ? K.thigh : K.calf)) * t, f = clamp((y - kn.y) / (th.y - kn.y), 0, 1), lx = lerp(kn.x, th.x, f) * sg, lz = lerp(kn.z, th.z, y > kn.y ? f : 0);
+      x = lx + (x - lx) * k; z = lz + (z - lz) * k;
+    }
+    if (y > neck.y - 0.06 && y < head.y + 0.02 && Math.abs(x) < 0.12) {                  // neck
+      const t = hsm(neck.y - 0.06, neck.y - 0.02, y) * (1 - hsm(head.y - 0.03, head.y + 0.02, y)), k = 1 - (1 - K.neck) * t;
+      x *= k; z = neck.z + (z - neck.z) * k;
+    }
+    p.setXYZ(i, x, y, z);
+  }
+  p.needsUpdate = true; body.geometry.computeVertexNormals();
+}
+// ---- jersey: "Hockey Mammoth Jersey" (Sketchfab; plain, no logos), cut from 388k to ~10k triangles ----
+// The model hangs with its arms down. To fit it: pose the body's arms down to match, scale the jersey around it,
+// push it clear of the body, copy skin weights from the nearest body points, then undo the pose so it sits on the
+// T-pose skeleton like the body does. It's coloured by the uniform shader (stripes, trim, home/away kits).
+const JFIT = { kx: 1.12, kz: 1.26, ky: 1.06, collar: 0.035, gap: 0.024, smooth: 6, wsmooth: 6 };
+function fitJersey(gender) {
+  const RG = RIG[gender]; if (!RIG.jerseyGeo || !RG.scene || RG.jersey) return;
+  const sc = RG.scene, body = rigBody(sc), sk = body.skeleton, bones = sk.bones, L = rigLocal(sc, body);
+  const jp = RIG.jerseyGeo.attributes.position, N = jp.count;
+  // jersey landmarks (model units): collar top, sleeve cuffs, torso depth centre
+  let jTop = -9, cuffY = 9, zmin = 9, zmax = -9;
+  for (let i = 0; i < N; i++) { const x = Math.abs(jp.getX(i)), y = jp.getY(i), z = jp.getZ(i); jTop = Math.max(jTop, y); if (x > 0.52) cuffY = Math.min(cuffY, y); if (x < 0.3 && Math.abs(y) < 0.3) { zmin = Math.min(zmin, z); zmax = Math.max(zmax, z); } }
+  let cx = 0, cz = 0, cn = 0;
+  for (let i = 0; i < N; i++) { const x = Math.abs(jp.getX(i)), y = jp.getY(i); if (x > 0.5 && y < cuffY + 0.06) { cx += x; cz += jp.getZ(i); cn++; } }
+  cx /= cn || 1; cz /= cn || 1;
+  // body landmarks → jersey placement
+  const sh = L('upperarm_l'), hand = L('hand_l'), neck = L('neck_01'), sp3 = L('spine_03'), armLen = sh.distanceTo(hand);
+  const collarB = neck.y + JFIT.collar, s0 = (collarB - (sh.y - armLen)) / (jTop - cuffY), s = s0 * JFIT.ky, sx = s0 * JFIT.kx, sz = s0 * JFIT.kz;
+  const ty = collarB - jTop * s, tz = sp3.z - (zmin + zmax) / 2 * sz;
+  // pose the arms down into the sleeves
+  const saved = bones.map(b => b.quaternion.clone()), W = body.matrixWorld;
+  for (const side of [1, -1]) {
+    const up = sc.getObjectByName(side > 0 ? 'upperarm_l' : 'upperarm_r'), hd = sc.getObjectByName(side > 0 ? 'hand_l' : 'hand_r');
+    sc.updateMatrixWorld(true);
+    const S = new THREE.Vector3().setFromMatrixPosition(up.matrixWorld), H = new THREE.Vector3().setFromMatrixPosition(hd.matrixWorld);
+    const T = new THREE.Vector3(side * cx * sx, cuffY * s + ty + 0.02, cz * sz + tz).applyMatrix4(W);
+    const qw = new THREE.Quaternion().setFromUnitVectors(H.sub(S).normalize(), T.sub(S).normalize());
+    const pq = up.parent.getWorldQuaternion(new THREE.Quaternion()), bw = pq.clone().multiply(up.quaternion).premultiply(qw);
+    up.quaternion.copy(pq.invert().multiply(bw));
+  }
+  sc.updateMatrixWorld(true);
+  // posed body points + normals
+  const bp = body.geometry.attributes.position, NB = bp.count, posed = new Float32Array(NB * 3), v = new THREE.Vector3();
+  for (let i = 0; i < NB; i++) { body.boneTransform(i, v); posed.set([v.x, v.y, v.z], i * 3); }
+  const tmp = new THREE.BufferGeometry(); tmp.setAttribute('position', new THREE.BufferAttribute(posed, 3)); if (body.geometry.index) tmp.setIndex(body.geometry.index); tmp.computeVertexNormals();
+  const bn = tmp.attributes.normal, bsi = body.geometry.attributes.skinIndex, bsw = body.geometry.attributes.skinWeight;
+  const armBone = bones.map(b => /upperarm|lowerarm|hand|index|middle|ring|pinky|thumb/.test(b.name));
+  const C = 0.05, key = (a, b, c) => a + ',' + b + ',' + c, grids = [new Map(), new Map(), new Map()];   // all · arm points · torso points
+  for (let i = 0; i < NB; i++) {
+    const k = key(Math.floor(posed[i * 3] / C), Math.floor(posed[i * 3 + 1] / C), Math.floor(posed[i * 3 + 2] / C));
+    const W4 = [bsw.getX(i), bsw.getY(i), bsw.getZ(i), bsw.getW(i)], I4 = [bsi.getX(i), bsi.getY(i), bsi.getZ(i), bsi.getW(i)];
+    let armW = 0; for (let q = 0; q < 4; q++) if (armBone[I4[q]]) armW += W4[q];
+    for (const G of [grids[0], grids[armW > 0.5 ? 1 : 2]]) (G.get(k) || G.set(k, []).get(k)).push(i);
+  }
+  const near = (x, y, z, n, grid = grids[0]) => {                  // n nearest body points
+    const gx = Math.floor(x / C), gy = Math.floor(y / C), gz = Math.floor(z / C), out = [];
+    for (let r = 1; r <= 6 && out.length < n; r++) {
+      out.length = 0;
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) { const l = grid.get(key(gx + a, gy + b, gz + c)); if (l) for (const i of l) out.push([i, Math.hypot(posed[i * 3] - x, posed[i * 3 + 1] - y, posed[i * 3 + 2] - z)]); }
+    }
+    return out.sort((p, q) => p[1] - q[1]).slice(0, n);
+  };
+  const legBone = bones.map(b => /thigh|calf|foot|ball/.test(b.name)), pelvis = bones.findIndex(b => b.name === 'pelvis');
+  const pos = new Float32Array(N * 3), si = new Uint16Array(N * 4), sw = new Float32Array(N * 4), zone = new Float32Array(N * 3);
+  const Msum = new THREE.Matrix4(), Mb = new THREE.Matrix4(), A = new THREE.Matrix4(), bindInv = body.bindMatrixInverse, bind = body.bindMatrix;
+  const wl = new Array(N), cls = new Uint8Array(N);                                    // 0 shoulders/collar · 1 sleeve · 2 body
+  for (let i = 0; i < N; i++) {
+    const p = new THREE.Vector3(jp.getX(i) * sx, jp.getY(i) * s + ty, jp.getZ(i) * sz + tz);
+    let grid = grids[0];
+    const jx = Math.abs(jp.getX(i)), jy = jp.getY(i);                  // the sleeves are fused to the body panels along a crease at |x|≈0.43–0.47
+    if (jy < 0.42) { cls[i] = jx > lerp(0.43, 0.475, clamp((0.4 - jy) / 1.1, 0, 1)) ? 1 : 2; grid = grids[cls[i]]; }   // below the armpit: sleeve or body, never both
+    for (let it = 0; it < 3; it++) {                                   // keep the cloth outside the body
+      const nb3 = near(p.x, p.y, p.z, 3, grid), nrm = new THREE.Vector3(); let d = 0;
+      for (const [j] of nb3) { const nj = new THREE.Vector3(bn.getX(j), bn.getY(j), bn.getZ(j)); nrm.add(nj); d += p.clone().sub(new THREE.Vector3(posed[j * 3], posed[j * 3 + 1], posed[j * 3 + 2])).dot(nj); }
+      nrm.normalize(); d /= nb3.length;
+      if (d < JFIT.gap) p.addScaledVector(nrm, JFIT.gap - d); else break;
+    }
+    const nb = near(p.x, p.y, p.z, 4, grid);
+    const acc = new Map();
+    for (const [j, dist] of nb) { const w0 = 1 / (dist + 0.01); const W4 = [bsw.getX(j), bsw.getY(j), bsw.getZ(j), bsw.getW(j)], I4 = [bsi.getX(j), bsi.getY(j), bsi.getZ(j), bsi.getW(j)]; for (let k = 0; k < 4; k++) { const w = W4[k]; if (!w) continue; let b = I4[k]; if (legBone[b]) b = pelvis; acc.set(b, (acc.get(b) || 0) + w * w0); } }
+    { let t = 0; for (const w of acc.values()) t += w; for (const [b, w] of acc) acc.set(b, w / t); wl[i] = acc; }
+    const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), tot = top.reduce((a, b) => a + b[1], 0);
+    Msum.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    top.forEach(([b, w], k) => { si[i * 4 + k] = b; sw[i * 4 + k] = w / tot; Mb.multiplyMatrices(bones[b].matrixWorld, sk.boneInverses[b]); for (let e = 0; e < 16; e++) Msum.elements[e] += Mb.elements[e] * w / tot; });
+    A.multiplyMatrices(bindInv, Msum).multiply(bind).invert();             // undo the arms-down pose → T-pose
+    p.applyMatrix4(A); pos.set([p.x, p.y, p.z], i * 3);
+  }
+  // second pass in the T-pose (the body doesn't overlap itself there): nothing of the body pokes through the cloth
+  { const tn = body.geometry.attributes.normal, tg = new Map();
+    const PX = i => bp.getX(i), PY = i => bp.getY(i), PZ = i => bp.getZ(i);
+    for (let i = 0; i < NB; i++) { const k = key(Math.floor(PX(i) / C), Math.floor(PY(i) / C), Math.floor(PZ(i) / C)); (tg.get(k) || tg.set(k, []).get(k)).push(i); }
+    var pushT = gap => { for (let i = 0; i < N; i++) for (let it = 0; it < 3; it++) {
+      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], gx = Math.floor(x / C), gy = Math.floor(y / C), gz = Math.floor(z / C), c = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let e = -1; e <= 1; e++) { const l = tg.get(key(gx + a, gy + b, gz + e)); if (l) for (const j of l) c.push([j, (PX(j) - x) ** 2 + (PY(j) - y) ** 2 + (PZ(j) - z) ** 2]); }
+      if (!c.length) break; c.sort((p, q) => p[1] - q[1]);
+      let nx = 0, ny = 0, nz = 0, d = 0; const m = Math.min(3, c.length);
+      for (let q = 0; q < m; q++) { const j = c[q][0], a = tn.getX(j), b = tn.getY(j), e = tn.getZ(j); nx += a; ny += b; nz += e; d += (x - PX(j)) * a + (y - PY(j)) * b + (z - PZ(j)) * e; }
+      const nl = Math.hypot(nx, ny, nz) || 1; d /= m;
+      if (d >= gap) break;
+      const k = (gap - d) / nl; pos[i * 3] += nx * k; pos[i * 3 + 1] += ny * k; pos[i * 3 + 2] += nz * k;
+    } };
+    pushT(JFIT.gap);
+  }
+  // cut the triangles that bridge sleeve and body (they'd stretch every time an arm moves), then let the cloth drape:
+  // smooth it (so it doesn't follow every muscle) and push it clear of the body again
+  const src = RIG.jerseyGeo.index.array, keep = [];
+  for (let t = 0; t < src.length; t += 3) { const c = [cls[src[t]], cls[src[t + 1]], cls[src[t + 2]]]; if (!(c.includes(1) && c.includes(2))) keep.push(src[t], src[t + 1], src[t + 2]); }
+  { const nbr = Array.from({ length: N }, () => new Set());
+    for (let t = 0; t < keep.length; t += 3) for (let q = 0; q < 3; q++) { nbr[keep[t + q]].add(keep[t + (q + 1) % 3]).add(keep[t + (q + 2) % 3]); }
+    const tmpP = new Float32Array(N * 3);
+    for (let it = 0; it < JFIT.smooth; it++) {
+      for (let i = 0; i < N; i++) { let ax = 0, ay = 0, az = 0; const L2 = nbr[i]; if (!L2.size) { tmpP.set(pos.subarray(i * 3, i * 3 + 3), i * 3); continue; }
+        for (const j of L2) { ax += pos[j * 3]; ay += pos[j * 3 + 1]; az += pos[j * 3 + 2]; } const k = 1 / L2.size;
+        tmpP[i * 3] = lerp(pos[i * 3], ax * k, 0.5); tmpP[i * 3 + 1] = lerp(pos[i * 3 + 1], ay * k, 0.5); tmpP[i * 3 + 2] = lerp(pos[i * 3 + 2], az * k, 0.5); }
+      pos.set(tmpP);
+    }
+    pushT(JFIT.gap * 0.6);
+    // smooth the skin weights over the cloth (sleeves only mix with sleeves, body with body) so nothing splits at the shoulders
+    let W = wl;
+    for (let it = 0; it < JFIT.wsmooth; it++) {
+      W = W.map((m, i) => { const out = new Map(); for (const [b, w] of m) out.set(b, w * 0.5); let cnt = 0;
+        for (const j of nbr[i]) if (!cls[i] || !cls[j] || cls[i] === cls[j]) cnt++;
+        for (const j of nbr[i]) if (!cls[i] || !cls[j] || cls[i] === cls[j]) for (const [b, w] of W[j]) out.set(b, (out.get(b) || 0) + w * 0.5 / cnt);
+        if (!cnt) for (const [b, w] of m) out.set(b, w);
+        return out; });
+    }
+    for (let i = 0; i < N; i++) {
+      const top = [...W[i]].sort((a, b) => b[1] - a[1]).slice(0, 4), tot = top.reduce((a, b) => a + b[1], 0);
+      for (let k = 0; k < 4; k++) { si[i * 4 + k] = top[k] ? top[k][0] : 0; sw[i * 4 + k] = top[k] ? top[k][1] / tot : 0; }
+    }
+  }
+  // shader zones: where each jersey point is on the (men's) T-pose body; the hem is stretched to where the old uniform's hem was
+  const M = RG.map; let hem = 9;
+  for (let i = 0; i < N; i++) {
+    let x = pos[i * 3], y = pos[i * 3 + 1];
+    if (M) { x = Math.sign(x) * pw(Math.abs(x), M.fx, M.mx); y = pw(y, M.fy, M.my); }
+    zone.set([x, y, pos[i * 3 + 2]], i * 3); if (Math.abs(x) < 0.3) hem = Math.min(hem, y);
+  }
+  if (hem < 1.0) for (let i = 0; i < N; i++) { const y = zone[i * 3 + 1]; if (y < 1.25) zone[i * 3 + 1] = 1.0 + (y - hem) * 0.25 / (1.25 - hem); }
+  for (let i = 0; i < N; i++) if (jp.getY(i) > jTop - 0.075) zone[i * 3 + 1] = 2.0;      // collar band
+  bones.forEach((b, k) => b.quaternion.copy(saved[k])); sc.updateMatrixWorld(true);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('zone', new THREE.BufferAttribute(zone, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  g.setIndex(keep); g.computeVertexNormals();
+  const mesh = new THREE.SkinnedMesh(g, RIG.jerseyBase); mesh.name = 'Jersey'; mesh.frustumCulled = false; mesh.castShadow = true;
+  mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); mesh.scale.copy(body.scale);
+  body.parent.add(mesh); mesh.bind(sk, body.bindMatrix);
+  RG.jersey = mesh;
+}
 const gltfGet = url => new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
 function loadRig(onReady, onFail) {
   if (!THREE.GLTFLoader || !THREE.SkeletonUtils) { RIG.failed = true; onFail && onFail('loader missing'); return; }
-  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null), gltfGet('assets/skate.glb').catch(() => null), gltfGet('assets/goalie_mask.glb').catch(() => null)]).then(([p, a, b, st, sk, gm]) => {
+  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null), gltfGet('assets/skate.glb').catch(() => null), gltfGet('assets/goalie_mask.glb').catch(() => null), gltfGet('assets/jersey.glb').catch(() => null)]).then(([p, a, b, st, sk, gm, jz]) => {
+    if (jz) jz.scene.traverse(o => { if (o.isMesh && !RIG.jerseyGeo) { RIG.jerseyGeo = o.geometry; RIG.jerseyBase = new THREE.MeshStandardMaterial({ color: 0x6e6e6e, roughness: 0.82, metalness: 0, side: THREE.DoubleSide, skinning: true }); } });
     if (sk) RIG.skate = prepSkate(sk.scene);
     if (gm) RIG.mask = prepMask(gm.scene);
     if (st) st.scene.traverse(o => { if (o.isMesh && !RIG.stick) RIG.stick = o; });
@@ -652,6 +828,7 @@ function loadRig(onReady, onFail) {
     RIG.M.extra = RIG.beard;
     clipsFrom(a.animations, RIG.clips);
     RIG.M.land = rigLandmarks(p.scene); addZoneAttr(p.scene, null);
+    slimBody(p.scene, 'M'); try { fitJersey('M'); } catch (e) { console.warn('jersey fit failed', e); }
     RIG.ready = RIG.M.ready = true; onReady && onReady();
     if (game.league === 'RWHL') loadFemaleRig();
   }).catch(e => { RIG.failed = true; console.warn('Rig load failed — using placeholder players', e); onFail && onFail(e); });
@@ -673,23 +850,27 @@ function loadFemaleRig() {
     const fl = rigLandmarks(p.scene), ml = RIG.M.land;
     F.map = { fy: fl.ys, my: ml.ys, fx: fl.xs, mx: ml.xs };
     addZoneAttr(p.scene, F.map);
+    slimBody(p.scene, 'F'); try { fitJersey('F'); } catch (e) { console.warn('jersey fit failed', e); }
     F.ready = true; F.loading = false;
     syncRigGender();
   }).catch(e => { F.loading = false; console.warn('Women\'s players failed to load', e); });
 }
 
 // ---- uniform shader: recolours body regions using the bind-pose (T-pose) position of each vertex ----
-function rigUniformMaterial(base, colors, goalie) {
+function rigUniformMaterial(base, colors, goalie, cloth) {
   const m = base.clone();   // one per player (so "on fire" glows per player); shader program is shared
-  m.normalScale = new THREE.Vector2(0.6, 0.6);
+  if (!cloth) m.normalScale = new THREE.Vector2(0.6, 0.6);
   m.userData.u = {
     uJersey: { value: new THREE.Color(colors.jersey) }, uTrim: { value: new THREE.Color(colors.trim) },
     uPants: { value: new THREE.Color(colors.pants) }, uFire: { value: 0 }, uGoalie: { value: goalie ? 1 : 0 },
     uSkates: { value: 0 }, uSkin: { value: new THREE.Vector3(1, 1, 1) }, uSkinCol: { value: new THREE.Vector3(1, 1, 1) }, uSkinLift: { value: 0 }, uStyle: { value: 0 },
+    uJerseyOn: { value: 0 },
   };
-  m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, m.userData.u);
-    sh.vertexShader = 'attribute vec3 zone;\nvarying vec3 vBind;\nuniform float uGoalie, uSkates;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  // cloth = the jersey model: same colours and stripe styles as the body uniform, no padding bulk (goalies get a chest protector under it)
+  const vtx = cloth ? `#include <begin_vertex>
+      vBind = zone;
+      if (uGoalie > 0.5) { float ax = abs(zone.x); transformed += objectNormal * (ax < 0.32 ? 0.05 * smoothstep(1.12, 1.28, zone.y) * step(zone.y, 1.8) : 0.025); }`
+    : `#include <begin_vertex>
       vBind = zone;
       if (uSkates > 0.5 && zone.y < 0.13) {                               // feet tucked inside the skate boots
         float cx = sign(transformed.x) * 0.13;
@@ -697,31 +878,37 @@ function rigUniformMaterial(base, colors, goalie) {
       }
       {
         float ax = abs(zone.x), y = zone.y, bulk = 0.0;
+        bool under = y > 1.0 || (ax > 0.2 && y > 1.25);
         if (ax > 0.70) bulk = 0.03;                                         // gloves
         else if (y > 1.565 && ax < 0.2) bulk = 0.0;                         // neck/head
-        else if (y > 1.0 || (ax > 0.2 && y > 1.25)) bulk = ((ax < 0.32 && y > 1.28) ? 0.06 : (ax > 0.32 ? 0.03 : 0.04)) * (uGoalie > 0.5 ? 1.9 : 1.0); // shoulders / sleeves / torso (goalie chest protector)
+        else if (under && uJerseyOn > 0.5) bulk = -0.02;                   // under the jersey model: tuck in
+        else if (under) bulk = ((ax < 0.32 && y > 1.28) ? 0.06 : (ax > 0.32 ? 0.03 : 0.04)) * (uGoalie > 0.5 ? 1.9 : 1.0); // shoulders / sleeves / torso (goalie chest protector)
         else if (y > 0.70) bulk = 0.05;                                     // breezers
         else if (y > 0.11) bulk = 0.018;                                    // socks (goalie pads are separate meshes)
         else bulk = 0.02;
         transformed += objectNormal * bulk;
-      }`);
+      }`;
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, m.userData.u);
+    sh.vertexShader = 'attribute vec3 zone;\nvarying vec3 vBind;\nuniform float uGoalie, uSkates, uJerseyOn;\n' + sh.vertexShader.replace('#include <begin_vertex>', vtx);
     sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uJersey, uTrim, uPants, uSkin, uSkinCol;\nuniform float uFire, uGoalie, uStyle, uSkinLift;\n' +
       sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       {
         float ax = abs(vBind.x), y = vBind.y;
         float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
         float shade = clamp(0.55 + lum * 1.1, 0.6, 1.15);
-        vec3 col = diffuseColor.rgb; bool dressed = true;
-        if (ax > 0.70) col = uPants * 0.9;                                  // gloves
-        else if (ax > 0.64) col = uTrim;                                    // glove cuff
-        else if (y > 1.565 && ax < 0.2) dressed = false;                    // neck + head: skin
-        else if (y > 1.0 || (ax > 0.2 && y > 1.25)) {                       // jersey + sleeves
+        vec3 col = diffuseColor.rgb; bool dressed = true, cloth = ${cloth ? 'true' : 'false'};
+        if (!cloth && ax > 0.70) col = uPants * 0.9;                        // gloves
+        else if (!cloth && ax > 0.64) col = uTrim;                          // glove cuff
+        else if (!cloth && y > 1.565 && ax < 0.2) dressed = false;          // neck + head: skin
+        else if (cloth || y > 1.0 || (ax > 0.2 && y > 1.25)) {              // jersey + sleeves
           col = uJersey;
           bool hem1 = y > 1.03 && y < 1.075 && ax < 0.3, hem2 = y > 1.1 && y < 1.135 && ax < 0.3;
           if (uStyle < 0.5) { if ((ax > 0.47 && ax < 0.53) || hem1) col = uTrim; }                         // classic
           else if (uStyle < 1.5) { if ((y > 1.39 && ax < 0.42) || hem1 || (ax > 0.5 && ax < 0.54)) col = uTrim; } // shoulder yoke
           else if (uStyle < 2.5) { if (hem1 || hem2 || (ax > 0.44 && ax < 0.47) || (ax > 0.5 && ax < 0.53)) col = uTrim; } // double bars
           else { if (ax > 0.32 || hem1) col = uTrim; if (ax > 0.5 && ax < 0.54) col = uJersey; }          // two-tone sleeves
+          if (cloth && y > 1.9) col = uTrim;                                // collar band (flagged in the zone data)
         }
         else if (y > 0.70) { col = uPants; if (ax > 0.2 && ax < 0.235) col = uTrim; } // breezers
         else if (y > 0.11) {                                                // socks / goalie pads
@@ -735,7 +922,7 @@ function rigUniformMaterial(base, colors, goalie) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.45, 0.05), uFire * (dressed ? 0.55 : 0.2));
       }`);
   };
-  m.customProgramCacheKey = () => 'hockeyUniform';
+  m.customProgramCacheKey = () => cloth ? 'hockeyJersey' : 'hockeyUniform';
   return m;
 }
 
@@ -1078,8 +1265,10 @@ class RigPlayer {
         o.castShadow = true; o.frustumCulled = false;
         if (/SuperHero|Body/i.test(o.name)) { o.material = rigUniformMaterial(o.material, colors, goalie); this.bodyMat = o.material; this.bodyMat.userData.u.uSkin.value.set(...look.skin); }
         else if (/Eyebrows/i.test(o.name)) { o.material = o.material.clone(); this.browMat = o.material; }
+        else if (o.name === 'Jersey') { o.material = rigUniformMaterial(RIG.jerseyBase, colors, goalie, true); this.jerseyMat = o.material; }
       }
     });
+    if (RG.jersey && this.bodyMat) this.bodyMat.userData.u.uJerseyOn.value = 1;
     this.bones = {};
     this.model.traverse(o => { if (o.isBone || o.type === 'Bone' || /^(Head|hand_r|hand_l|spine_0\d|pelvis|neck_01|upperarm_[lr]|lowerarm_[lr])$/.test(o.name)) this.bones[o.name] = o; });
     // attach props to bones while in rest (T) pose so world placement is preserved
@@ -1174,7 +1363,7 @@ class RigPlayer {
     const u = this.bodyMat && this.bodyMat.userData.u; if (!u || !t) return;
     u.uSkin.value.set(t[0], t[1], t[2]); u.uSkinCol.value.set(t[3] || 1, t[4] || 1, t[5] || 1); u.uSkinLift.value = t[6] || 0;
   }
-  setFire(v) { if (this.bodyMat) this.bodyMat.userData.u.uFire.value = v; }
+  setFire(v) { if (this.bodyMat) this.bodyMat.userData.u.uFire.value = v; if (this.jerseyMat) this.jerseyMat.userData.u.uFire.value = v; }
   setLook(look) {
     this.look = look;
     this.applySkin(look.skin);
@@ -1185,7 +1374,7 @@ class RigPlayer {
   }
   setColors(colors, style) {
     const u = this.bodyMat && this.bodyMat.userData.u;
-    if (u) { u.uJersey.value.setHex(colors.jersey); u.uTrim.value.setHex(colors.trim); u.uPants.value.setHex(colors.pants); u.uStyle.value = style || 0; }
+    for (const mt of [this.bodyMat, this.jerseyMat]) { const u = mt && mt.userData.u; if (u) { u.uJersey.value.setHex(colors.jersey); u.uTrim.value.setHex(colors.trim); u.uPants.value.setHex(colors.pants); u.uStyle.value = style || 0; } }
     if (this.helmMat) this.helmMat.color.setHex(colors.helmet);
     if (this.gear) { this.gear.mats.main.color.setHex(colors.jersey); this.gear.mats.trim.color.setHex(colors.trim); }
   }
