@@ -643,7 +643,8 @@ function clipsFrom(anims, out) {
 const gltfGet = url => new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
 function loadRig(onReady, onFail) {
   if (!THREE.GLTFLoader || !THREE.SkeletonUtils) { RIG.failed = true; onFail && onFail('loader missing'); return; }
-  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null)]).then(([p, a, b, st]) => {
+  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null), gltfGet('assets/skate.glb').catch(() => null)]).then(([p, a, b, st, sk]) => {
+    if (sk) RIG.skate = prepSkate(sk.scene);
     if (st) st.scene.traverse(o => { if (o.isMesh && !RIG.stick) RIG.stick = o; });
     RIG.scene = RIG.M.scene = p.scene;
     if (b) b.scene.traverse(o => { if (o.isMesh && !RIG.beard) RIG.beard = o; });
@@ -659,6 +660,15 @@ function loadFemaleRig() {
   Promise.all([gltfGet('assets/player_f.glb'), gltfGet('assets/anims_f.glb'), gltfGet('assets/hair_long.glb').catch(() => null)]).then(([p, a, h]) => {
     F.scene = p.scene; clipsFrom(a.animations, F.clips);
     if (h) h.scene.traverse(o => { if (o.isMesh && !F.extra) F.extra = o; });
+    if (F.extra) {                                   // tuck the top of the long hair in so it sits under a snug helmet
+      const g = F.extra.geometry = F.extra.geometry.clone(), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i), t = Math.min(1, Math.max(0, (y - 1.6) / 0.08)), k = 1 - 0.2 * t;
+        p.setX(i, p.getX(i) * k); p.setZ(i, -0.012 + (p.getZ(i) + 0.012) * k);
+        if (y > 1.64) p.setY(i, 1.64 + (y - 1.64) * 0.84);
+      }
+      p.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+    }
     const fl = rigLandmarks(p.scene), ml = RIG.M.land;
     F.map = { fy: fl.ys, my: ml.ys, fx: fl.xs, mx: ml.xs };
     addZoneAttr(p.scene, F.map);
@@ -674,12 +684,16 @@ function rigUniformMaterial(base, colors, goalie) {
   m.userData.u = {
     uJersey: { value: new THREE.Color(colors.jersey) }, uTrim: { value: new THREE.Color(colors.trim) },
     uPants: { value: new THREE.Color(colors.pants) }, uFire: { value: 0 }, uGoalie: { value: goalie ? 1 : 0 },
-    uSkin: { value: new THREE.Vector3(1, 1, 1) }, uSkinCol: { value: new THREE.Vector3(1, 1, 1) }, uSkinLift: { value: 0 }, uStyle: { value: 0 },
+    uSkates: { value: 0 }, uSkin: { value: new THREE.Vector3(1, 1, 1) }, uSkinCol: { value: new THREE.Vector3(1, 1, 1) }, uSkinLift: { value: 0 }, uStyle: { value: 0 },
   };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.u);
-    sh.vertexShader = 'attribute vec3 zone;\nvarying vec3 vBind;\nuniform float uGoalie;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.vertexShader = 'attribute vec3 zone;\nvarying vec3 vBind;\nuniform float uGoalie, uSkates;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vBind = zone;
+      if (uSkates > 0.5 && zone.y < 0.13) {                               // feet tucked inside the skate boots
+        float cx = sign(transformed.x) * 0.13;
+        transformed.x = mix(transformed.x, cx, 0.45); transformed.z = mix(transformed.z, -0.005, 0.22); transformed.y = mix(transformed.y, 0.08, 0.35);
+      }
       {
         float ax = abs(zone.x), y = zone.y, bulk = 0.0;
         if (ax > 0.70) bulk = 0.03;                                         // gloves
@@ -768,22 +782,37 @@ const STICK_M = {
   heel: new THREE.Vector3(-1, 157.5, 0),                          // where the shaft meets the blade's ice edge
   edge: new THREE.Vector3(-0.779, 0.627, 0),                      // along the ice edge, heel → toe
   up: new THREE.Vector3(-0.627, -0.779, 0),                       // across the blade, ice edge → top edge
-  grip: new THREE.Vector3(0, -6, 0),                              // top hand, just below the butt end
+  butt: new THREE.Vector3(0, -15.3, 0),                           // top of the shaft
+  joint: new THREE.Vector3(0, 146, 0),                            // where the shaft piece meets the blade piece
   len: 0.25,                                                      // blade length in world units (after scaling)
   S: 0.0105,                                                      // centimetres → world units
 };
+// the model is split once into a blade piece and a shaft piece, so the blade can lie flat while the shaft
+// follows the player's top hand (a rigid stick forced the arms into tangled poses)
+function stickPieces() {
+  if (RIG.stickParts) return RIG.stickParts;
+  const g = RIG.stick.geometry, pos = g.attributes.position, idx = g.index ? g.index.array : [...Array(pos.count).keys()];
+  const blade = [], shaft = [];
+  for (let i = 0; i < idx.length; i += 3) {
+    const cy = (pos.getY(idx[i]) + pos.getY(idx[i + 1]) + pos.getY(idx[i + 2])) / 3;
+    (cy >= STICK_M.joint.y ? blade : shaft).push(idx[i], idx[i + 1], idx[i + 2]);
+  }
+  const part = list => { const p = new THREE.BufferGeometry(); for (const k in g.attributes) p.setAttribute(k, g.attributes[k]); p.setIndex(list); p.computeBoundingSphere(); return p; };
+  return (RIG.stickParts = { blade: part(blade), shaft: part(shaft) });
+}
 function buildModelStick(style) {
-  const mesh = new THREE.Mesh(RIG.stick.geometry, RIG.stick.material.clone());
+  const parts = stickPieces(), mat = RIG.stick.material.clone();
+  const mesh = new THREE.Mesh(parts.blade, mat), shaftMesh = new THREE.Mesh(parts.shaft, mat);
   const u = { uShaft: { value: new THREE.Color(style.shaft) }, uTape: { value: new THREE.Color(style.tape) } };
-  mesh.material.onBeforeCompile = sh => {                         // recolour: dark parts = shaft colour, light parts = tape
+  mat.onBeforeCompile = sh => {                         // recolour: dark parts = shaft colour, light parts = tape
     Object.assign(sh.uniforms, u);
     sh.fragmentShader = 'uniform vec3 uShaft, uTape;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       { float l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)); diffuseColor.rgb = mix(uShaft, uTape, smoothstep(0.4, 0.65, l)); }`);
   };
-  mesh.material.customProgramCacheKey = () => 'stickModel';
-  mesh.castShadow = true; mesh.matrixAutoUpdate = false;
-  const group = new THREE.Group(); group.add(mesh);
-  return { group, model: mesh, bladeLen: STICK_M.len, mats: { shaftMat: { color: u.uShaft.value }, graphicMat: { color: new THREE.Color() }, tapeMat: { color: u.uTape.value } } };
+  mat.customProgramCacheKey = () => 'stickModel';
+  for (const m of [mesh, shaftMesh]) { m.castShadow = true; m.matrixAutoUpdate = false; m.frustumCulled = false; }
+  const group = new THREE.Group(); group.add(mesh, shaftMesh);
+  return { group, model: mesh, shaftMesh, bladeLen: STICK_M.len, mats: { shaftMat: { color: u.uShaft.value }, graphicMat: { color: new THREE.Color() }, tapeMat: { color: u.uTape.value } } };
 }
 // Pick a varied look per player: skin tone, beard (and its colour), stick colours
 // new tones go on the END so saved players keep theirs; SKIN_ORDER is how the editor lists them (light → dark)
@@ -809,18 +838,126 @@ function makeLook(seed, goalie) {
   };
 }
 
+// Skater helmet: an original modern design built from simple shapes (all in T-pose model space, centred on the head).
+// Shell + finished rim + brow ridge in team colour, dark inner liner, vent slots, side screws,
+// clear ear guards and a Y-strap chin strap with clips.
+const HELMET_PARTS = {
+  liner: new THREE.MeshStandardMaterial({ color: 0x1b1b1f, roughness: 0.9 }),
+  vent: new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 0.7 }),
+  strap: new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.8 }),
+  strapF: new THREE.MeshStandardMaterial({ color: 0x1c1c20, roughness: 0.95, side: THREE.DoubleSide }),
+  pad: new THREE.MeshStandardMaterial({ color: 0x1d2a38, roughness: 0.95, side: THREE.BackSide }),
+  lip: new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.6, side: THREE.DoubleSide }),
+  clip: new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.4, metalness: 0.2 }),
+  clear: new THREE.MeshStandardMaterial({ color: 0xeef6fb, transparent: true, opacity: 0.5, roughness: 0.08, metalness: 0, depthWrite: false }),
+};
+// Skater helmet (from the helmet render mockup): a band around the middle with vent slots and a recessed panel,
+// a raised centre strip with grooves, rivets, square ear flaps with D-shaped holes and an open chin frame.
+// Built in a unit-sphere space, then scaled onto the head. Geometry is made once and shared by every player.
+// fit on the head: width / height / depth scale (tight to the skull), and how far the chin frame reaches forward
+const HELM = { S: new THREE.Vector3(0.9, 0.98, 1.04), KX: 0.122, KY: 0.136, KZ: 0.124, CHIN_Z: 1.22, geo: null };
+const hsm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function hYlim(th) {                       // lowest point of the shell for each direction around the head (0 = front)
+  const a = Math.abs(th);
+  if (a < 0.5) return 0.06;
+  if (a < 0.95) return lerp(0.06, -0.42, hsm(0, 1, (a - 0.5) / 0.45));
+  if (a < 2.35) return -0.42;
+  return lerp(-0.42, -0.34, hsm(0, 1, (a - 2.35) / 0.8));
+}
+function hRelief(th, y0, x0, z0) {         // brow band, raised centre panel, side grooves, vent slots, side panel recess
+  const a = Math.abs(th); let r = 1;
+  const band = hsm(0.05, 0.068, y0) * (1 - hsm(0.292, 0.31, y0));
+  r += 0.045 * band;
+  if (y0 > 0.3) {
+    const w = 0.2 + 0.12 * Math.max(0, -z0);
+    r += 0.032 * (1 - hsm(w - 0.015, w + 0.008, Math.abs(x0)));
+    const g = Math.abs(Math.abs(x0) - (0.56 + 0.05 * Math.max(0, -z0)));
+    if (z0 > -0.55) r -= 0.012 * (1 - hsm(0.005, 0.02, g)) * hsm(0.32, 0.4, y0);
+  }
+  if (band > 0.5) {
+    if (a > 0.32 && a < 0.92) for (const yy of [0.135, 0.18, 0.225])
+      r -= 0.026 * (1 - hsm(0.007, 0.016, Math.abs(y0 - yy))) * hsm(0.32, 0.36, a) * (1 - hsm(0.86, 0.92, a));
+    if (a > 1.2 && a < 1.62 && y0 > 0.11 && y0 < 0.26)
+      r -= 0.022 * hsm(1.2, 1.23, a) * (1 - hsm(1.59, 1.62, a)) * hsm(0.11, 0.125, y0) * (1 - hsm(0.245, 0.26, y0));
+  }
+  return r;
+}
+function hSurf(th, y0, rr) {
+  const S = HELM.S, ph = Math.acos(Math.max(-1, Math.min(1, y0)));
+  const x0 = Math.sin(ph) * Math.sin(th), z0 = Math.sin(ph) * Math.cos(th);
+  const r = rr === undefined ? hRelief(th, y0, x0, z0) : rr, tp = y0 < 0.06 ? 1 - 0.16 * (0.06 - y0) : 1;
+  return new THREE.Vector3(x0 * r * S.x * tp, y0 * r * S.y, z0 * r * S.z * (y0 < 0.06 ? 1 - 0.06 * (0.06 - y0) : 1));
+}
+function helmetGeometry() {
+  if (HELM.geo) return HELM.geo;
+  const grid = (NT, NY, inner) => {
+    const pos = [], idx = [];
+    for (let i = 0; i <= NT; i++) { const th = -Math.PI + (i / NT) * 2 * Math.PI, yl = hYlim(th);
+      for (let j = 0; j <= NY; j++) { const v = inner ? hSurf(th, lerp(0.999, yl, j / NY), 0.94) : hSurf(th, lerp(0.999, yl, j / NY)); pos.push(v.x, v.y, v.z); } }
+    for (let i = 0; i < NT; i++) for (let j = 0; j < NY; j++) { const a = i * (NY + 1) + j, b = (i + 1) * (NY + 1) + j; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  };
+  const G = { outer: grid(240, 110, false), inner: grid(96, 36, true) };
+  { const pos = [], idx = [], N = 160;                                   // lip joining the outer and inner edges
+    for (let i = 0; i <= N; i++) { const th = -Math.PI + (i / N) * 2 * Math.PI, yl = hYlim(th), o = hSurf(th, yl), n = hSurf(th, yl, 0.94);
+      pos.push(o.x, o.y, o.z, n.x, n.y, n.z); if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } }
+    G.lip = new THREE.BufferGeometry(); G.lip.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.lip.setIndex(idx); G.lip.computeVertexNormals(); }
+  G.rivet = new THREE.SphereGeometry(0.028, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  G.rivets = [];
+  for (const s of [-1, 1]) for (const [t, y] of [[1.08, 0.19], [1.78, 0.19], [2.05, 0.19], [0.98, -0.1], [0.98, -0.2], [0.42, 0.42]]) {
+    const p = hSurf(s * t, y); G.rivets.push({ p, q: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize()) });
+  }
+  // ear flaps: rounded plate with a D-shaped hole
+  const w = 0.44, h = 0.46, r = 0.09, sh = new THREE.Shape();
+  sh.moveTo(-w / 2 + r, -h / 2); sh.lineTo(w / 2 - r, -h / 2); sh.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+  sh.lineTo(w / 2, h / 2 - r); sh.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); sh.lineTo(-w / 2 + r, h / 2);
+  sh.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); sh.lineTo(-w / 2, -h / 2 + r); sh.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+  const hole = new THREE.Path(); hole.moveTo(-0.07, 0.07); hole.lineTo(0.07, 0.07); hole.lineTo(0.07, -0.01);
+  hole.quadraticCurveTo(0.07, -0.08, 0, -0.08); hole.quadraticCurveTo(-0.07, -0.08, -0.07, -0.01); hole.lineTo(-0.07, 0.07); sh.holes.push(hole);
+  G.ear = new THREE.ExtrudeGeometry(sh, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2, curveSegments: 10 }); G.ear.translate(0, 0, -0.02);
+  G.flaps = [-1, 1].map(s => { const p = hSurf(s * 1.22, -0.36), n = new THREE.Vector3(p.x, 0, p.z).normalize();
+    const pos = p.clone().addScaledVector(n, 0.03); pos.y -= 0.12;
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), s * 0.18));
+    return { pos, q }; });
+  // chin frame: flat bands from the ear flaps around under the chin (heights pulled up to fit the game's head)
+  const Y = y => y < -0.4 ? -0.4 + (y + 0.4) * 0.6 : y;
+  const Z = z => z > 0.2 ? 0.2 + (z - 0.2) * HELM.CHIN_Z : z;          // chin frame clears the (narrower helmet's) chin
+  const band = (pts, bw) => { const c = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, Y(y), Z(z))));
+    const sh2 = new THREE.Shape(), t = 0.018; sh2.moveTo(-t, -bw); sh2.lineTo(t, -bw); sh2.lineTo(t, bw); sh2.lineTo(-t, bw); sh2.lineTo(-t, -bw);
+    return new THREE.ExtrudeGeometry(sh2, { steps: 60, extrudePath: c, bevelEnabled: false }); };
+  const fp = s => G.flaps[s < 0 ? 0 : 1].pos;
+  const A = s => { const p = fp(s); return [p.x, p.y - 0.2, p.z - 0.08]; }, B = s => { const p = fp(s); return [p.x, p.y - 0.18, p.z + 0.1]; };
+  const L = s => [A(s), [s * 0.78, -1.05, 0.2], [s * 0.6, -1.28, 0.46], [s * 0.32, -1.4, 0.66]];
+  G.bands = [band([...L(-1), [0, -1.43, 0.72], ...L(1).reverse()], 0.04),
+    ...[-1, 1].map(s => band([B(s), [s * 0.74, -0.92, 0.48], [s * 0.58, -1.0, 0.62], [s * 0.46, -1.12, 0.68], [s * 0.44, -1.33, 0.64]], 0.032))];
+  return (HELM.geo = G);
+}
+function buildSkaterHelmet(helmMat) {
+  const G = helmetGeometry(), root = new THREE.Group(), h = new THREE.Group();
+  root.position.set(0, 1.712, -0.004);
+  h.scale.set(HELM.KX, HELM.KY, HELM.KZ); h.rotation.x = -0.14; root.add(h);
+  const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; h.add(m); return m; };
+  add(G.outer, helmMat);
+  add(G.inner, HELMET_PARTS.pad);
+  add(G.lip, HELMET_PARTS.lip);
+  for (const r of G.rivets) { const m = add(G.rivet, helmMat); m.position.copy(r.p); m.quaternion.copy(r.q); }
+  for (const f of G.flaps) { const m = add(G.ear, helmMat); m.position.copy(f.pos); m.quaternion.copy(f.q); }
+  for (const b of G.bands) add(b, helmMat);
+  return root;
+}
 function rigProps(colors, goalie, look) {
   const g = new THREE.Group();
-  const helmMat = new THREE.MeshStandardMaterial({ color: colors.helmet, roughness: 0.35, metalness: 0.1 });
+  const helmMat = new THREE.MeshStandardMaterial({ color: colors.helmet, roughness: 0.3, metalness: 0.05 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.6 });
   // helmet (model space, T-pose): head top ~1.81, head centre ~ (0, 1.68, 0.0)
   // sits above the brows and tilts back, so the face shows (eyes are at y≈1.71 in the T-pose)
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), helmMat);
+  let helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), helmMat);
   helmet.position.set(0, 1.705, -0.03); helmet.scale.set(0.96, 0.95, 1.1); helmet.rotation.x = -0.32;
+  if (!goalie) helmet = buildSkaterHelmet(helmMat);
   // clear visor: a curved strip in front of the eyes
-  const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.152, 0.06, 18, 1, true, -Math.PI * 0.32, Math.PI * 0.64),
+  const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.152, 0.06, 18, 1, true, -Math.PI * 0.27, Math.PI * 0.54),
     new THREE.MeshStandardMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.13, roughness: 0.1, metalness: 0, side: THREE.DoubleSide, depthWrite: false }));
-  visor.position.set(0, 1.715, 0.0); visor.scale.set(0.98, 1, 1.12);
+  visor.position.set(0, 1.692, 0.0); visor.scale.set(0.88, 1, 1.08);
   if (goalie) {
     // full goalie mask: a shell that covers the head down to the chin, plus a cage over the face
     helmet.geometry.dispose();
@@ -831,7 +968,7 @@ function rigProps(colors, goalie, look) {
     const cage = new THREE.Mesh(new THREE.SphereGeometry(0.182, 9, 6, Math.PI * 0.2, Math.PI * 0.6, Math.PI * 0.36, Math.PI * 0.4), cageMat);
     cage.position.set(0, 1.675, 0.012); cage.scale.set(0.95, 1.08, 1.12);
     g.userData.headExtras = [cage];
-  } else g.userData.headExtras = [visor];
+  } else g.userData.headExtras = [];
   g.userData.helmet = helmet; g.userData.helmMat = helmMat;
   g.userData.stick = !goalie && RIG.stick ? buildModelStick(look.stick) : buildStick(look.stick, goalie);
   if (goalie) g.userData.gear = buildGoalieGear(colors);
@@ -871,6 +1008,32 @@ function buildGoalieGear(colors) {
   return { pads, glove, blocker, mats: { main, trim } };
 }
 
+// Skates: "Hockey Skate" by HKY (Sketchfab, CC BY 4.0), cut from 46k to ~2.7k triangles. Model units: toe +x, up +y,
+// width along z; boot sole at y≈1.21, blade bottom at y≈-0.07. One skate is fitted to each foot bone.
+const SKATE_M = { sole: 1.21, bottom: -0.066, len: 5.52, cx: 0.32, cz: 0.5 };
+const SKATE_MATS = {
+  'Material.007': new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: 0.55, metalness: 0.05 }),      // boot
+  'BLACK_no_shine.001': new THREE.MeshStandardMaterial({ color: 0x0f0f11, roughness: 0.9 }),                // boot panels / tongue
+  'Material.006': new THREE.MeshStandardMaterial({ color: 0xdedede, roughness: 0.8 }),                     // laces
+  'Material.005': new THREE.MeshStandardMaterial({ color: 0xf1f1f1, roughness: 0.4 }),                     // blade holder
+  'Material.008': new THREE.MeshStandardMaterial({ color: 0xc4ccd4, roughness: 0.25, metalness: 0.85 }),   // steel
+};
+function prepSkate(sc) {
+  const g = new THREE.Group();
+  sc.updateMatrixWorld(true);
+  sc.traverse(o => { if (o.isMesh) { const m = new THREE.Mesh(o.geometry, SKATE_MATS[o.material.name] || o.material); m.applyMatrix4(o.matrixWorld); m.castShadow = true; g.add(m); } });
+  return g;
+}
+// where each body's foot is in the T-pose (from the mesh), so the boot can be sized to it
+function footFit(gender) {
+  const RG = RIG[gender]; if (RG.foot) return RG.foot;
+  let g; RG.scene.traverse(o => { if (o.isSkinnedMesh && /SuperHero|Body/i.test(o.name)) g = o.geometry; });
+  const p = g.attributes.position, mn = [9, 9, 9], mx = [-9, -9, -9];
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (y > 0.14 || x < 0) continue;
+    mn[0] = Math.min(mn[0], x); mx[0] = Math.max(mx[0], x); mn[1] = Math.min(mn[1], y); mn[2] = Math.min(mn[2], z); mx[2] = Math.max(mx[2], z); }
+  const len = mx[2] - mn[2], s = len * 1.12 / SKATE_M.len;
+  return (RG.foot = { cx: (mn[0] + mx[0]) / 2, cz: (mn[2] + mx[2]) / 2 + len * 0.03, sole: mn[1], s, lift: (SKATE_M.sole - SKATE_M.bottom) * s });
+}
 class RigPlayer {
   constructor(colors, goalie, look, gender = 'M') {
     this.goalie = !!goalie; this.gender = RIG[gender] && RIG[gender].ready ? gender : 'M';
@@ -912,6 +1075,19 @@ class RigPlayer {
       for (const { mesh, bone } of G.pads) { this.model.add(mesh); this.model.updateMatrixWorld(true); (this.bones[bone] || this.model).attach(mesh); }
       this.root.add(G.glove); this.root.add(G.blocker);
     }
+    if (RIG.skate) {                                // a skate on each foot bone (right one mirrored)
+      const F = footFit(this.gender);
+      for (const side of [1, -1]) {
+        const sk = RIG.skate.clone();
+        sk.scale.set(F.s, F.s, F.s * side); sk.rotation.y = -Math.PI / 2;
+        // skate (sole centre) → foot (centre of the sole); toe → +z
+        sk.position.set(side * (F.cx + SKATE_M.cz * F.s), F.sole - SKATE_M.sole * F.s, F.cz - SKATE_M.cx * F.s);
+        this.model.add(sk); this.model.updateMatrixWorld(true);
+        (this.bones[side > 0 ? 'foot_l' : 'foot_r'] || this.model).attach(sk);
+      }
+      this.model.position.y = F.lift * this.model.scale.y;              // stand on the blades
+      this.bodyMat && (this.bodyMat.userData.u.uSkates.value = 1);
+    }
     this.helmMat = props.userData.helmMat;
     this.stick = props.userData.stick;
     this.root.add(this.stick.group);               // stick lives in root space, posed every frame
@@ -921,7 +1097,7 @@ class RigPlayer {
     this.lo = null; this.up = null; this.full = null; this.loName = ''; this.upName = ''; this.fullName = '';
     this.bladeTarget = new THREE.Vector3(0.95, 0.03, 0.3);
     this._v = new THREE.Vector3(); this._g = new THREE.Vector3(); this._q = new THREE.Quaternion();
-    this._post = (goalie || RIG.stick ? ['spine_01', 'upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'] : ['spine_01', 'upperarm_r', 'lowerarm_r'])
+    this._post = (goalie ? ['spine_01', 'upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'] : ['spine_01', 'upperarm_r', 'lowerarm_r'])
       .map(n => this.bones[n]).filter(Boolean);   // bones we adjust after the mixer
     this.reach = null;                             // goalie: {p: root-space point, glove: bool} to stretch toward on a save
     this._postQ = this._post.map(() => null);
@@ -1048,28 +1224,34 @@ class RigPlayer {
   }
   // model stick: blade flat on the ice at the target, shaft at the stick's own angle, both hands brought onto the shaft
   _poseModelStick() {
-    const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP, M = STICK_M;
-    const grip = this._bonePos('hand_l', RigPlayer.t1);
+    const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP, M = STICK_M, S = M.S;
+    const grip = this._bonePos('hand_l', RigPlayer.t1);                 // top hand stays where the animation puts it
     const bdir = RigPlayer.t2.set(T.x - grip.x, 0, T.z - grip.z);
     if (bdir.lengthSq() < 1e-4) bdir.set(1, 0, 0); bdir.normalize();
     const heel = RigPlayer.t3.copy(T).addScaledVector(bdir, -st.bladeLen * 0.45); heel.y = Math.max(0.004, T.y - 0.03);
-    // rotation taking the model's (edge, up, side) onto the world's (bdir, UP, bdir × UP)
+    // blade piece: rigid, flat on the ice — model (edge, up, side) → world (bdir, UP, bdir × UP)
     const side = RigPlayer.t4.crossVectors(bdir, UP), mSide = RigPlayer.t5.crossVectors(M.edge, M.up);
-    const W = RigPlayer.m.makeBasis(bdir, UP, side), Mb = RigPlayer.m2.makeBasis(M.edge, M.up, mSide);
-    const R = W.multiply(Mb.transpose());                            // orthonormal: inverse = transpose
-    const mat = st.model.matrix;
-    mat.copy(R).scale(RigPlayer.t6.set(M.S, M.S, M.S));
-    const off = RigPlayer.t7.copy(M.heel).applyMatrix4(RigPlayer.m3.copy(mat));
-    mat.setPosition(heel.x - off.x + 0, heel.y - off.y, heel.z - off.z);
-    st.model.matrixWorldNeedsUpdate = true;
-    if (this.upLock > 0 || this.full) return;
-    // hands: top hand at the grip, bottom hand ~40% down the shaft
-    const gp = RigPlayer.t8.copy(M.grip).applyMatrix4(mat);
-    const hp = RigPlayer.t6.copy(M.heel).applyMatrix4(mat);
-    const bottom = RigPlayer.t7.copy(gp).lerp(hp, 0.36);
-    this.root.localToWorld(gp); this.root.localToWorld(bottom);
-    this._twoBoneIK(this.bones.upperarm_l, this.bones.lowerarm_l, this.bones.hand_l, gp);
-    this._twoBoneIK(this.bones.upperarm_r, this.bones.lowerarm_r, this.bones.hand_r, bottom);
+    const bm = st.model.matrix;
+    bm.makeBasis(bdir, UP, side).multiply(RigPlayer.m2.makeBasis(M.edge, M.up, mSide).transpose()).scale(RigPlayer.t6.set(S, S, S));
+    const off = RigPlayer.t7.copy(M.heel).applyMatrix4(bm);
+    bm.setPosition(heel.x - off.x, heel.y - off.y, heel.z - off.z);
+    // shaft piece: from just above the top hand down to the blade's hosel, stretched to fit
+    const J = RigPlayer.t6.copy(M.joint).applyMatrix4(bm);
+    const sdir = RigPlayer.t7.copy(J).sub(grip); const lg = sdir.length() || 1; sdir.divideScalar(lg);
+    const top = RigPlayer.t8.copy(grip).addScaledVector(sdir, -0.11), L = lg + 0.11;
+    const X = RigPlayer.t4.copy(bdir).addScaledVector(sdir, -bdir.dot(sdir)); if (X.lengthSq() < 1e-6) X.set(0, 0, 1); X.normalize().negate();
+    const Z = RigPlayer.t5.crossVectors(X, sdir);
+    const sm = st.shaftMesh.matrix, k = L / ((M.joint.y - M.butt.y) * S);
+    sm.makeBasis(X, sdir, Z).scale(RigPlayer.t3.set(S, S * k, S));
+    const o2 = RigPlayer.t3.copy(M.butt).applyMatrix4(sm);
+    sm.setPosition(top.x - o2.x, top.y - o2.y, top.z - o2.z);
+    st.model.matrixWorldNeedsUpdate = st.shaftMesh.matrixWorldNeedsUpdate = true;
+    // bottom hand onto the shaft (as with the built-in stick)
+    if (this.twoHands && !(this.upLock > 0) && !this.full) {
+      const p = RigPlayer.t8.copy(grip).addScaledVector(sdir, Math.min(0.62, L * 0.42));
+      this.root.localToWorld(p);
+      this._twoBoneIK(this.bones.upperarm_r, this.bones.lowerarm_r, this.bones.hand_r, p);
+    }
   }
   _twoBoneIK(upper, lower, hand, T) {
     if (!upper || !lower || !hand) return;
