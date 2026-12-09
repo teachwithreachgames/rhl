@@ -1433,10 +1433,10 @@ function modelGloveGeometry(L, bi) {
 function modelGloveMaterials(colors) {          // shell (glove colour over the fabric pattern) · accent rolls (trim) · palm · cuff liner
   const src = {}; RIG.pgloves.traverse(o => { if (o.isMesh) src[o.material.name] = o.material; });
   const pick = re => Object.keys(src).find(n => re.test(n));
-  const shell = new THREE.MeshStandardMaterial({ map: src[pick(/Nylon/)].map, color: colors.pants, roughness: 0.78, skinning: true });
+  const shell = new THREE.MeshStandardMaterial({ map: src[pick(/Nylon/)].map, color: colors.pants, roughness: 0.78, skinning: true, side: THREE.DoubleSide });
   const accent = new THREE.MeshStandardMaterial({ color: colors.trim, roughness: 0.3, metalness: 0.05, skinning: true });
   const palm = new THREE.MeshStandardMaterial({ map: src[pick(/Palm/)].map, color: 0xffffff, roughness: 0.9, skinning: true });
-  const liner = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.9, skinning: true });
+  const liner = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.9, skinning: true, side: THREE.DoubleSide });
   shell.userData.plainKey = 'pants'; accent.userData.plainKey = 'trim';
   return [shell, accent, palm, liner];
 }
@@ -1688,6 +1688,7 @@ class RigPlayer {
     this.reach = null;                             // goalie: {p: root-space point, glove: bool} to stretch toward on a save
     this._postQ = this._post.map(() => null);
     this.twoHands = !goalie;
+    if (!goalie) this._initGrip();
   }
   _play(layer, name, fade = 0.18, opts = {}) {
     const field = layer, nameField = layer + 'Name';
@@ -1752,6 +1753,7 @@ class RigPlayer {
     this._post.forEach((b, i) => { if (this._postQ[i]) b.quaternion.copy(this._postQ[i]); });
     this.mixer.update(dt);
     this._post.forEach((b, i) => { (this._postQ[i] || (this._postQ[i] = new THREE.Quaternion())).copy(b.quaternion); });
+    if (this._fingers) for (const [b, r] of this._fingers) { RigPlayer.gq1.copy(b.quaternion); b.quaternion.copy(r).slerp(RigPlayer.gq1, 0.6); }   // relaxed grip: 60% of the clip's finger curl
     const sp = this.bones.spine_01;
     if (sp && lean) sp.rotateX(lean);
     this.model.updateMatrixWorld(true);
@@ -1842,34 +1844,67 @@ class RigPlayer {
     this.stick.goalieModel.matrixWorldNeedsUpdate = true;
   }
   // model stick: blade flat on the ice at the target, shaft at the stick's own angle, both hands brought onto the shaft
+  // grip set-up from the rest pose: each glove's palm centre, and its thumb→pinky axis, in hand-bone space
+  _initGrip() {
+    this.model.updateMatrixWorld(true);
+    const wp = n => { const o = this.model.getObjectByName(n); return o && new THREE.Vector3().setFromMatrixPosition(o.matrixWorld); }, G = {};
+    for (const sd of ['l', 'r']) {
+      const h = this.bones['hand_' + sd], H = wp('hand_' + sd), I = wp('index_01_' + sd), P = wp('pinky_01_' + sd); if (!h || !I || !P) return;
+      const fing = I.clone().add(P).multiplyScalar(0.5).sub(H), across = P.clone().sub(I).normalize();
+      const n = new THREE.Vector3().crossVectors(fing, across).normalize(); if (n.y < 0) n.negate();   // palm side (faces up in the T-pose)
+      const C = H.clone().addScaledVector(fing, 0.8).addScaledVector(n, fing.length() * 0.3);
+      G[sd] = { C: C.applyMatrix4(h.matrixWorld.clone().invert()), a: across.applyQuaternion(h.getWorldQuaternion(new THREE.Quaternion()).invert()) };
+    }
+    this._grip = G; this._fingers = [];
+    for (const sd of ['l', 'r']) for (const f of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (let j = 1; j <= 3; j++) {
+      const b = this.model.getObjectByName(`${f}_0${j}_${sd}`); if (b) { this._fingers.push([b, b.quaternion.clone()]); this._post.push(b); } }
+    this._post.push(this.bones.hand_l, this.bones.hand_r); this._postQ = this._post.map(() => null);
+  }
+  _palm(sd, out) { return out.copy(this._grip[sd].C).applyMatrix4(this.bones['hand_' + sd].matrixWorld); }
+  // turn a hand so the shaft runs across the palm: thumb toward the blade, pinky toward the butt end
+  _alignHand(sd, dirW) {
+    const h = this.bones['hand_' + sd], q = h.getWorldQuaternion(RigPlayer.gq1);
+    const a = RigPlayer.g4.copy(this._grip[sd].a).applyQuaternion(q).normalize();
+    q.premultiply(RigPlayer.gq2.setFromUnitVectors(a, RigPlayer.g5.copy(dirW).negate().normalize()));
+    h.quaternion.copy(h.parent.getWorldQuaternion(RigPlayer.gq2).invert().multiply(q)); h.updateMatrixWorld(true);
+  }
+  // model stick: blade flat on the ice at the target; shaft from the top hand's palm to the blade; bottom hand gripping the shaft
   _poseModelStick() {
-    const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP, M = STICK_M, S = M.S;
-    const grip = this._bonePos('hand_l', RigPlayer.t1);                 // top hand stays where the animation puts it
-    const bdir = RigPlayer.t2.set(T.x - grip.x, 0, T.z - grip.z);
-    if (bdir.lengthSq() < 1e-4) bdir.set(1, 0, 0); bdir.normalize();
-    const heel = RigPlayer.t3.copy(T).addScaledVector(bdir, -st.bladeLen * 0.45); heel.y = Math.max(0.004, T.y - 0.03);
-    // blade piece: rigid, flat on the ice — model (edge, up, side) → world (bdir, UP, bdir × UP)
-    const side = RigPlayer.t4.crossVectors(bdir, UP), mSide = RigPlayer.t5.crossVectors(M.edge, M.up);
-    const bm = st.model.matrix;
-    bm.makeBasis(bdir, UP, side).multiply(RigPlayer.m2.makeBasis(M.edge, M.up, mSide).transpose()).scale(RigPlayer.t6.set(S, S, S));
-    const off = RigPlayer.t7.copy(M.heel).applyMatrix4(bm);
-    bm.setPosition(heel.x - off.x, heel.y - off.y, heel.z - off.z);
-    // shaft piece: from just above the top hand down to the blade's hosel, stretched to fit
-    const J = RigPlayer.t6.copy(M.joint).applyMatrix4(bm);
-    const sdir = RigPlayer.t7.copy(J).sub(grip); const lg = sdir.length() || 1; sdir.divideScalar(lg);
-    const top = RigPlayer.t8.copy(grip).addScaledVector(sdir, -0.11), L = lg + 0.11;
-    const X = RigPlayer.t4.copy(bdir).addScaledVector(sdir, -bdir.dot(sdir)); if (X.lengthSq() < 1e-6) X.set(0, 0, 1); X.normalize().negate();
-    const Z = RigPlayer.t5.crossVectors(X, sdir);
-    const sm = st.shaftMesh.matrix, k = L / ((M.joint.y - M.butt.y) * S);
-    sm.makeBasis(X, sdir, Z).scale(RigPlayer.t3.set(S, S * k, S));
-    const o2 = RigPlayer.t3.copy(M.butt).applyMatrix4(sm);
-    sm.setPosition(top.x - o2.x, top.y - o2.y, top.z - o2.z);
+    const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP, M = STICK_M, S = M.S, G = this._grip;
+    const grip = RigPlayer.t1, gripNow = () => G ? this.root.worldToLocal(this._palm('l', grip)) : this._bonePos('hand_l', grip);
+    let sdir, L;
+    const place = () => {
+      const bdir = RigPlayer.t2.set(T.x - grip.x, 0, T.z - grip.z);
+      if (bdir.lengthSq() < 1e-4) bdir.set(1, 0, 0); bdir.normalize();
+      const heel = RigPlayer.t3.copy(T).addScaledVector(bdir, -st.bladeLen * 0.45); heel.y = Math.max(0.004, T.y - 0.03);
+      const side = RigPlayer.t4.crossVectors(bdir, UP), mSide = RigPlayer.t5.crossVectors(M.edge, M.up);
+      const bm = st.model.matrix;
+      bm.makeBasis(bdir, UP, side).multiply(RigPlayer.m2.makeBasis(M.edge, M.up, mSide).transpose()).scale(RigPlayer.t6.set(S, S, S));
+      const off = RigPlayer.t7.copy(M.heel).applyMatrix4(bm);
+      bm.setPosition(heel.x - off.x, heel.y - off.y, heel.z - off.z);
+      const J = RigPlayer.t6.copy(M.joint).applyMatrix4(bm);
+      sdir = RigPlayer.t7.copy(J).sub(grip); const lg = sdir.length() || 1; sdir.divideScalar(lg);
+      const top = RigPlayer.t8.copy(grip).addScaledVector(sdir, -0.06); L = lg + 0.06;           // butt end just past the top glove
+      const X = RigPlayer.t4.copy(bdir).addScaledVector(sdir, -bdir.dot(sdir)); if (X.lengthSq() < 1e-6) X.set(0, 0, 1); X.normalize().negate();
+      const Z = RigPlayer.t5.crossVectors(X, sdir);
+      const sm = st.shaftMesh.matrix, k = L / ((M.joint.y - M.butt.y) * S);
+      sm.makeBasis(X, sdir, Z).scale(RigPlayer.t3.set(S, S * k, S));
+      const o2 = RigPlayer.t3.copy(M.butt).applyMatrix4(sm);
+      sm.setPosition(top.x - o2.x, top.y - o2.y, top.z - o2.z);
+    };
+    gripNow(); place();
+    const sW = RigPlayer.g6;
+    if (G) { sW.copy(sdir).transformDirection(this.root.matrixWorld); this._alignHand('l', sW); gripNow(); place(); }
     st.model.matrixWorldNeedsUpdate = st.shaftMesh.matrixWorldNeedsUpdate = true;
-    // bottom hand onto the shaft (as with the built-in stick)
+    // bottom hand: its palm onto the shaft ~40% of the way down, gripping it the same way
     if (this.twoHands && !(this.upLock > 0) && !this.full) {
-      const p = RigPlayer.t8.copy(grip).addScaledVector(sdir, Math.min(0.62, L * 0.42));
-      this.root.localToWorld(p);
-      this._twoBoneIK(this.bones.upperarm_r, this.bones.lowerarm_r, this.bones.hand_r, p);
+      const d = Math.min(0.6, L * 0.42); sW.copy(sdir).transformDirection(this.root.matrixWorld);
+      for (let it = 0; it < (G ? 2 : 1); it++) {
+        const want = RigPlayer.g1.copy(grip).addScaledVector(sdir, d); this.root.localToWorld(want);
+        if (G) { const palm = this._palm('r', RigPlayer.g2), wr = RigPlayer.g3.setFromMatrixPosition(this.bones.hand_r.matrixWorld); want.sub(palm.sub(wr)); }
+        this._twoBoneIK(this.bones.upperarm_r, this.bones.lowerarm_r, this.bones.hand_r, want);
+        if (G) this._alignHand('r', sW);
+      }
     }
   }
   _twoBoneIK(upper, lower, hand, T) {
@@ -1900,7 +1935,8 @@ class RigPlayer {
 }
 RigPlayer.UP = new THREE.Vector3(0, 1, 0); RigPlayer.DOWN = new THREE.Vector3(0, -1, 0); RigPlayer.m = new THREE.Matrix4(); RigPlayer.m2 = new THREE.Matrix4(); RigPlayer.m3 = new THREE.Matrix4();
 for (const k of ['t1','t2','t3','t4','t5','t6','t7','t8','w1','w2','w3','w4','w5','w6','w7','w8']) RigPlayer[k] = new THREE.Vector3();
-for (const k of ['q1','q2','q3']) RigPlayer[k] = new THREE.Quaternion();
+for (const k of ['q1','q2','q3','gq1','gq2']) RigPlayer[k] = new THREE.Quaternion();
+for (const k of ['g1','g2','g3','g4','g5','g6']) RigPlayer[k] = new THREE.Vector3();
 
 buildRink();
 const nets = [makeNet(1), makeNet(-1)];
