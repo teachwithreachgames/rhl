@@ -27,3 +27,9 @@ Jersey: "Hockey Mammoth Jersey" by hobbesinaboxinsta
   Licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
   Changes: simplified (about 10,000 triangles), fitted and rigged to the player models, recoloured with team colours and stripes.
   (The original was made with Meshy's AI tools, as noted on its page.)
+
+Goalie catcher and blocker: made by Vince with Gemini (Google). Simplified and recoloured with team colours.
+
+Goalie stick: supplied by Vince (no logo, regular 25.5" paddle). Textures reduced, shaft thickened, tape added in the game.
+
+Player gloves and goalie pads: supplied by Vince (no logos). Simplified, fitted to the player models and recoloured with team colours.

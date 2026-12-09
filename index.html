@@ -818,7 +818,11 @@ function fitJersey(gender) {
 const gltfGet = url => new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
 function loadRig(onReady, onFail) {
   if (!THREE.GLTFLoader || !THREE.SkeletonUtils) { RIG.failed = true; onFail && onFail('loader missing'); return; }
-  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null), gltfGet('assets/skate.glb').catch(() => null), gltfGet('assets/goalie_mask.glb').catch(() => null), gltfGet('assets/jersey.glb').catch(() => null)]).then(([p, a, b, st, sk, gm, jz]) => {
+  Promise.all([gltfGet('assets/player.glb'), gltfGet('assets/anims.glb'), gltfGet('assets/beard.glb').catch(() => null), gltfGet('assets/stick.glb').catch(() => null), gltfGet('assets/skate.glb').catch(() => null), gltfGet('assets/goalie_mask.glb').catch(() => null), gltfGet('assets/jersey.glb').catch(() => null), gltfGet('assets/goalie_catcher.glb').catch(() => null), gltfGet('assets/goalie_blocker.glb').catch(() => null), gltfGet('assets/goalie_stick.glb').catch(() => null), gltfGet('assets/player_gloves.glb').catch(() => null), gltfGet('assets/goalie_pads.glb').catch(() => null)]).then(([p, a, b, st, sk, gm, jz, gc, gb, gs, pgl, gpd]) => {
+    if (gc && gb) { RIG.gemCatcher = gc.scene; RIG.gemBlocker = gb.scene; }
+    if (gs) gs.scene.traverse(o => { if (o.isMesh && !RIG.gstick) RIG.gstick = o; });
+    if (pgl) RIG.pgloves = pgl.scene;
+    if (gpd) RIG.gpads = gpd.scene;
     if (jz) jz.scene.traverse(o => { if (o.isMesh && !RIG.jerseyGeo) { RIG.jerseyGeo = o.geometry; RIG.jerseyBase = new THREE.MeshStandardMaterial({ color: 0x6e6e6e, roughness: 0.82, metalness: 0, side: THREE.DoubleSide, skinning: true }); } });
     if (sk) RIG.skate = prepSkate(sk.scene);
     if (gm) RIG.mask = prepMask(gm.scene);
@@ -829,6 +833,7 @@ function loadRig(onReady, onFail) {
     clipsFrom(a.animations, RIG.clips);
     RIG.M.land = rigLandmarks(p.scene); addZoneAttr(p.scene, null);
     slimBody(p.scene, 'M'); try { fitJersey('M'); } catch (e) { console.warn('jersey fit failed', e); }
+    try { buildGearTemplates('M'); } catch (e) { console.warn('gear failed', e); }
     RIG.ready = RIG.M.ready = true; onReady && onReady();
     if (game.league === 'RWHL') loadFemaleRig();
   }).catch(e => { RIG.failed = true; console.warn('Rig load failed — using placeholder players', e); onFail && onFail(e); });
@@ -851,6 +856,7 @@ function loadFemaleRig() {
     F.map = { fy: fl.ys, my: ml.ys, fx: fl.xs, mx: ml.xs };
     addZoneAttr(p.scene, F.map);
     slimBody(p.scene, 'F'); try { fitJersey('F'); } catch (e) { console.warn('jersey fit failed', e); }
+    try { buildGearTemplates('F'); } catch (e) { console.warn('gear failed', e); }
     F.ready = true; F.loading = false;
     syncRigGender();
   }).catch(e => { F.loading = false; console.warn('Women\'s players failed to load', e); });
@@ -864,7 +870,7 @@ function rigUniformMaterial(base, colors, goalie, cloth) {
     uJersey: { value: new THREE.Color(colors.jersey) }, uTrim: { value: new THREE.Color(colors.trim) },
     uPants: { value: new THREE.Color(colors.pants) }, uFire: { value: 0 }, uGoalie: { value: goalie ? 1 : 0 },
     uSkates: { value: 0 }, uSkin: { value: new THREE.Vector3(1, 1, 1) }, uSkinCol: { value: new THREE.Vector3(1, 1, 1) }, uSkinLift: { value: 0 }, uStyle: { value: 0 },
-    uJerseyOn: { value: 0 },
+    uJerseyOn: { value: 0 }, uGloves: { value: 0 },
   };
   // cloth = the jersey model: same colours and stripe styles as the body uniform, no padding bulk (goalies get a chest protector under it)
   const vtx = cloth ? `#include <begin_vertex>
@@ -879,7 +885,7 @@ function rigUniformMaterial(base, colors, goalie, cloth) {
       {
         float ax = abs(zone.x), y = zone.y, bulk = 0.0;
         bool under = y > 1.0 || (ax > 0.2 && y > 1.25);
-        if (ax > 0.70) bulk = 0.03;                                         // gloves
+        if (ax > 0.70) bulk = uGloves > 0.5 ? -0.006 : 0.03;                // hands (inside the glove models)
         else if (y > 1.565 && ax < 0.2) bulk = 0.0;                         // neck/head
         else if (under && uJerseyOn > 0.5) bulk = -0.02;                   // under the jersey model: tuck in
         else if (under) bulk = ((ax < 0.32 && y > 1.28) ? 0.06 : (ax > 0.32 ? 0.03 : 0.04)) * (uGoalie > 0.5 ? 1.9 : 1.0); // shoulders / sleeves / torso (goalie chest protector)
@@ -890,7 +896,7 @@ function rigUniformMaterial(base, colors, goalie, cloth) {
       }`;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.u);
-    sh.vertexShader = 'attribute vec3 zone;\nvarying vec3 vBind;\nuniform float uGoalie, uSkates, uJerseyOn;\n' + sh.vertexShader.replace('#include <begin_vertex>', vtx);
+    sh.vertexShader = 'attribute vec3 zone;\nvarying vec3 vBind;\nuniform float uGoalie, uSkates, uJerseyOn, uGloves;\n' + sh.vertexShader.replace('#include <begin_vertex>', vtx);
     sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uJersey, uTrim, uPants, uSkin, uSkinCol;\nuniform float uFire, uGoalie, uStyle, uSkinLift;\n' +
       sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       {
@@ -898,6 +904,7 @@ function rigUniformMaterial(base, colors, goalie, cloth) {
         float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
         float shade = clamp(0.55 + lum * 1.1, 0.6, 1.15);
         vec3 col = diffuseColor.rgb; bool dressed = true, cloth = ${cloth ? 'true' : 'false'};
+        if (!cloth && uGoalie > 0.5 && ax > 0.715) discard;                 // goalie's bare hands: hidden inside the blocker and catcher
         if (!cloth && ax > 0.70) col = uPants * 0.9;                        // gloves
         else if (!cloth && ax > 0.64) col = uTrim;                          // glove cuff
         else if (!cloth && y > 1.565 && ax < 0.2) dressed = false;          // neck + head: skin
@@ -1001,6 +1008,38 @@ function buildModelStick(style) {
   for (const m of [mesh, shaftMesh]) { m.castShadow = true; m.matrixAutoUpdate = false; m.frustumCulled = false; }
   const group = new THREE.Group(); group.add(mesh, shaftMesh);
   return { group, model: mesh, shaftMesh, bladeLen: STICK_M.len, mats: { shaftMat: { color: u.uShaft.value }, graphicMat: { color: new THREE.Color() }, tapeMat: { color: u.uTape.value } } };
+}
+// Goalie stick model (supplied by Vince; regular 25.5" paddle, no logo). Model space, metres: blade bottom edge along +x
+// (heel ≈ 0.14 → toe ≈ 0.5), up +y, paddle and shaft rising toward -x. Carbon finish, white cloth tape on the blade
+// with wrap seams, and a tape knob on the butt end, all drawn in the shader from model-space position.
+const GSTICK_M = { heel: new THREE.Vector3(0.14, 0, 0.004), mid: 0.33, butt: new THREE.Vector3(-0.837, 1.211, 0), joint: new THREE.Vector3(-0.385, 0.66, 0), S: 1.15 };
+GSTICK_M.grip = (GSTICK_M.joint.clone().sub(GSTICK_M.heel).length() + 0.05) * GSTICK_M.S;   // heel → blocker hand: just above the paddle
+GSTICK_M.stance = new THREE.Vector3(-0.5, 0.55, 0.3).normalize();   // stance: stick leans back toward the goalie and out to the blocker side
+function buildGoalieModelStick() {
+  const mat = RIG.gstick.material.clone();
+  mat.color.setHex(0xffffff); mat.roughness = 0.36; mat.metalness = 0.3; if (mat.normalScale) mat.normalScale.set(0.6, 0.6);
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 vSP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSP = position;');
+    sh.fragmentShader = 'varying vec3 vSP;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        diffuseColor.rgb = diffuseColor.rgb * 0.55 + vec3(0.012);                  // carbon: keep the weave, darken it
+        vec2 ax = normalize(vec2(-0.837 - 0.14, 1.211));                            // stick axis (heel → butt)
+        float fromTop = dot(vec2(-0.837, 1.211) - vSP.xy, ax);
+        bool blade = vSP.y < 0.093 && vSP.x > 0.115, knob = fromTop < 0.105;
+        if (blade || knob) {
+          vec3 tape = vec3(0.9, 0.91, 0.92);
+          float seam = blade ? fract((vSP.x * 0.85 + vSP.y * 0.5) / 0.021) : fract(fromTop / 0.0135);
+          if (seam < 0.09) tape *= 0.78;                                            // overlapping wraps
+          if (knob && fromTop < 0.012) tape *= 0.85;                                // rolled end of the knob
+          diffuseColor.rgb = tape;
+        }
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'goalieStickModel';
+  const mesh = new THREE.Mesh(RIG.gstick.geometry, mat); mesh.matrixAutoUpdate = false; mesh.frustumCulled = false; mesh.castShadow = true;
+  const group = new THREE.Group(); group.add(mesh);
+  const dummy = () => ({ color: new THREE.Color() });
+  return { group, goalieModel: mesh, bladeLen: 0.36, mats: { shaftMat: dummy(), graphicMat: dummy(), tapeMat: dummy() } };
 }
 // Pick a varied look per player: skin tone, beard (and its colour), stick colours
 // new tones go on the END so saved players keep theirs; SKIN_ORDER is how the editor lists them (light → dark)
@@ -1186,42 +1225,368 @@ function rigProps(colors, goalie, look) {
     g.userData.headExtras = [cage];
   } else g.userData.headExtras = [];
   g.userData.helmet = helmet; g.userData.helmMat = helmMat;
-  g.userData.stick = !goalie && RIG.stick ? buildModelStick(look.stick) : buildStick(look.stick, goalie);
+  g.userData.stick = !goalie && RIG.stick ? buildModelStick(look.stick) : goalie && RIG.gstick ? buildGoalieModelStick() : buildStick(look.stick, goalie);
   if (goalie) g.userData.gear = buildGoalieGear(colors);
   return g;
 }
 // Goalie equipment. Pads are authored in T-pose model space and attached to the leg bones;
 // the catching glove and blocker live in the player's root space and follow the hands every frame.
-function buildGoalieGear(colors) {
-  const std = (c, r = 0.55) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0.02 });
-  const white = std(0xf4f4f4), main = std(colors.jersey), trim = std(colors.trim);
-  const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; return m; };
-  const pads = [];
-  for (const sgn of [1, -1]) {                       // +x = left leg in the T-pose
-    const x0 = sgn * 0.12, side = sgn > 0 ? '_l' : '_r';
-    const shin = [box(0.26, 0.46, 0.12, white, x0, 0.31, 0.11),                  // main pad face (ankle → knee)
-      box(0.05, 0.46, 0.17, white, x0 + sgn * 0.14, 0.31, 0.09),                 // outer roll
-      box(0.035, 0.42, 0.02, main, x0 - 0.075, 0.32, 0.18), box(0.035, 0.42, 0.02, main, x0, 0.32, 0.18),
-      box(0.035, 0.42, 0.02, main, x0 + 0.075, 0.32, 0.18),                      // three vertical rolls in team colour
-      box(0.22, 0.08, 0.13, white, x0, 0.07, 0.17)];                             // toe
-    shin.forEach(m => pads.push({ mesh: m, bone: 'calf' + side }));
-    [box(0.26, 0.3, 0.13, white, x0, 0.66, 0.12), box(0.265, 0.05, 0.02, trim, x0, 0.7, 0.19),   // knee + thigh rise
-     box(0.05, 0.28, 0.16, white, x0 + sgn * 0.14, 0.65, 0.1)].forEach(m => pads.push({ mesh: m, bone: 'thigh' + side }));
+// ================= EQUIPMENT: skater gloves · goalie pads · catcher · blocker =================
+// Original designs built from rounded, padded shapes. Each set is merged into ONE mesh (one draw call); every
+// piece carries a colour slot that the shader fills from the team's kit. Gloves and pads are skinned rigidly to the
+// skeleton (each finger segment to its own finger bone, so gloves curl round the stick).
+const GEAR_SLOT = { main: 0, trim: 1, jersey: 2, white: 3, dark: 4, palm: 5, pants: 6 };
+function rrShape(w, h, r) {
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2, h / 2);
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h); s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s;
+}
+// padded block: w along x, h along y, d along z (overall), centred; soft bevelled edges
+function pillow(w, h, d, r, b) {
+  b = b != null ? b : Math.min(d * 0.42, w * 0.3, h * 0.3); r = r != null ? r : Math.min(w, h) * 0.22;
+  const core = Math.max(0.0005, d - 2 * b), sw = Math.max(0.002, w - 1.8 * b), sh = Math.max(0.002, h - 1.8 * b);
+  const g = new THREE.ExtrudeGeometry(rrShape(sw, sh, Math.min(r, sw / 2, sh / 2)), { depth: core, bevelEnabled: true, bevelThickness: b, bevelSize: b * 0.9, bevelSegments: 3, curveSegments: 5 });
+  g.translate(0, 0, -core / 2); return g;
+}
+// sausage between two points (finger segments, rolls)
+function sausage(a, b, r, seg = 10) {
+  const d = b.clone().sub(a), len = d.length(), g = new THREE.SphereGeometry(1, seg, 7);
+  g.scale(r, len / 2 + r * 0.9, r);
+  g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())));
+  g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); return g;
+}
+const gm = (x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(s, s, s));
+// parts: [{ g, slot, m?, bone? }] → one geometry with a 'part' attribute (+ rigid skin weights when bones are given)
+function mergeGear(parts, skinned) {
+  const P = [], N = [], S = [], SI = [], SW = [];
+  for (const p of parts) {
+    let g = p.g.index ? p.g.toNonIndexed() : p.g.clone();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (p.m) g.applyMatrix4(p.m);
+    const pa = g.attributes.position, na = g.attributes.normal;
+    for (let i = 0; i < pa.count; i++) {
+      P.push(pa.getX(i), pa.getY(i), pa.getZ(i)); N.push(na.getX(i), na.getY(i), na.getZ(i)); S.push(GEAR_SLOT[p.slot] || 0);
+      if (skinned) { SI.push(p.bone, 0, 0, 0); SW.push(1, 0, 0, 0); }
+    }
   }
-  // catching glove (root space: +x forward, -z = glove/left side); pocket faces forward
-  const glove = new THREE.Group();
-  const pocket = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.19, 0.08, 22), main); pocket.rotation.z = Math.PI / 2; glove.add(pocket);
-  const web = box(0.02, 0.22, 0.05, trim, 0.045, 0.06, 0); glove.add(web);
-  const web2 = box(0.02, 0.05, 0.22, trim, 0.045, 0.14, 0); glove.add(web2);
-  glove.add(box(0.12, 0.17, 0.2, trim, -0.09, -0.12, 0));                       // cuff
-  // blocker: flat board on the back of the stick hand, facing forward
-  const blocker = new THREE.Group();
-  blocker.add(box(0.045, 0.4, 0.27, white, 0.02, 0.04, 0));
-  blocker.add(box(0.05, 0.1, 0.275, main, 0.022, 0.1, 0));
-  blocker.add(box(0.05, 0.025, 0.275, trim, 0.022, -0.05, 0));
-  blocker.add(box(0.13, 0.15, 0.15, main, -0.07, -0.02, 0));                     // glove part behind the board
-  for (const o of [glove, blocker]) o.traverse(m => { if (m.isMesh) m.castShadow = true; });
-  return { pads, glove, blocker, mats: { main, trim } };
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('part', new THREE.Float32BufferAttribute(S, 1));
+  if (skinned) { g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4)); }
+  g.computeBoundingSphere(); return g;
+}
+// one material per player per set: slot 0 ('main') is the glove colour (pants) or the goalie colour (jersey)
+function gearMaterial(colors, skinned, mainKey) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.02, skinning: !!skinned });
+  m.userData.mainKey = mainKey;
+  m.userData.u = { uMain: { value: new THREE.Color(colors[mainKey]) }, uTrim: { value: new THREE.Color(colors.trim) }, uJersey: { value: new THREE.Color(colors.jersey) }, uPants: { value: new THREE.Color(colors.pants) }, uFire: { value: 0 } };
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, m.userData.u);
+    sh.vertexShader = 'attribute float part;\nvarying float vPart;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPart = part;');
+    sh.fragmentShader = 'varying float vPart;\nuniform vec3 uMain, uTrim, uJersey, uPants;\nuniform float uFire;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 c = uMain; float p = vPart + 0.5;
+        if (p >= 6.0) c = uPants; else if (p >= 5.0) c = vec3(0.17, 0.16, 0.15); else if (p >= 4.0) c = vec3(0.07, 0.07, 0.08);
+        else if (p >= 3.0) c = vec3(0.93, 0.94, 0.95); else if (p >= 2.0) c = uJersey; else if (p >= 1.0) c = uTrim;
+        diffuseColor.rgb *= mix(c, vec3(1.0, 0.45, 0.05), uFire * 0.4); }`);
+  };
+  m.customProgramCacheKey = () => skinned ? 'gearSkin' : 'gear';
+  return m;
+}
+function setGearColors(m, colors) { if (m.userData.accentU) { m.userData.accentU.value.setHex(accentOf(colors)); return; } if (m.userData.plainKey) { m.color.setHex(m.userData.plainKey === 'accent' ? accentOf(colors) : colors[m.userData.plainKey]); return; } const u = m.userData.u; u.uMain.value.setHex(colors[m.userData.mainKey]); u.uTrim.value.setHex(colors.trim); u.uJersey.value.setHex(colors.jersey); u.uPants.value.setHex(colors.pants); }
+
+// ---- skater gloves (both hands), built on this body's T-pose finger bones ----
+function gloveParts(L, bi) {
+  const parts = [], V = (x, y, z) => new THREE.Vector3(x, y, z);
+  for (const sd of ['l', 'r']) {
+    const H = L('hand_' + sd), I1 = L('index_01_' + sd), P1 = L('pinky_01_' + sd), tip = L('middle_04_leaf_' + sd), sg = Math.sign(H.x) || 1;
+    const k = Math.abs(tip.x - H.x) / 0.214, hb = bi('hand_' + sd);
+    const kx = (I1.x + P1.x) / 2, zc = (I1.z + P1.z) / 2 + 0.004 * k, len = Math.abs(kx - H.x) + 0.02 * k, wid = Math.abs(I1.z - P1.z) + 0.052 * k, cx = (H.x + kx) / 2 - sg * 0.004 * k;
+    const add = (g, slot, bone = hb, m) => parts.push({ g, slot, bone, m });
+    // hand shell, palm, two padded rolls on the back with a team-colour seam, knuckle roll
+    // (in the T-pose the back of the hand faces down, -y; the palm faces up)
+    add(pillow(len, 0.088 * k, wid, 0.022 * k), 'main', hb, gm(cx, H.y - 0.034 * k, zc));
+    add(pillow(len * 0.96, 0.012 * k, wid * 0.86), 'palm', hb, gm(cx, H.y + 0.008 * k, zc));
+    for (const f of [-0.25, 0.24]) add(pillow(len * 0.44, 0.03 * k, wid * 0.94, 0.012 * k), 'main', hb, gm(cx + sg * f * len, H.y - 0.078 * k, zc));
+    add(pillow(0.012 * k, 0.028 * k, wid * 0.9), 'jersey', hb, gm(cx, H.y - 0.079 * k, zc));
+    add(pillow(0.026 * k, 0.05 * k, wid * 1.0, 0.012 * k), 'jersey', hb, gm(kx - sg * 0.006 * k, H.y - 0.032 * k, zc));
+    // cuff: a flared tube over the wrist with a trim roll on the open end and a team-colour band
+    const cuff = new THREE.CylinderGeometry(0.066 * k, 0.074 * k, 0.1 * k, 16, 1, false); cuff.scale(1, 1, 1.12);
+    add(cuff, 'main', hb, gm(H.x - sg * 0.036 * k, H.y - 0.006 * k, H.z + 0.006 * k, 0, 0, sg * Math.PI / 2));
+    const ring = (r, t) => { const g = new THREE.TorusGeometry(r, t, 6, 20); g.scale(1, 1, 1); return g; };
+    add(ring(0.074 * k, 0.011 * k), 'trim', hb, gm(H.x - sg * 0.084 * k, H.y - 0.006 * k, H.z + 0.006 * k, 0, Math.PI / 2, 0));
+    add(ring(0.071 * k, 0.008 * k), 'jersey', hb, gm(H.x - sg * 0.045 * k, H.y - 0.006 * k, H.z + 0.006 * k, 0, Math.PI / 2, 0));
+    // fingers: a padded segment per finger bone
+    for (const [f, r] of [['index', 0.0165], ['middle', 0.0165], ['ring', 0.0155], ['pinky', 0.014]]) {
+      const J = ['01', '02', '03', '04_leaf'].map(n => L(`${f}_${n}_${sd}`));
+      for (let j = 0; j < 3; j++) {
+        const a = j === 0 ? J[0].clone().addScaledVector(J[1].clone().sub(J[0]).normalize(), -0.006 * k) : J[j], b = J[j + 1];
+        add(sausage(V(a.x, a.y + 0.004 * k, a.z), V(b.x, b.y + 0.004 * k, b.z), r * k * (j === 2 ? 0.95 : 1.05)), 'main', bi(`${f}_0${j + 1}_${sd}`));
+      }
+    }
+    // thumb with a stiff guard over the top
+    const T = ['01', '02', '03', '04_leaf'].map(n => L(`thumb_${n}_${sd}`));
+    for (let j = 0; j < 3; j++) add(sausage(T[j], T[j + 1], (j === 0 ? 0.021 : 0.018) * k), 'main', bi(`thumb_0${j + 1}_${sd}`));
+    add(sausage(T[1].clone().add(V(0, 0.006 * k, 0)), T[3].clone().add(V(0, 0.006 * k, 0)), 0.016 * k), 'trim', bi('thumb_02_' + sd));
+  }
+  return parts;
+}
+// ---- goalie leg pads (both legs), on the shin (calf bone) and thigh ----
+function padParts(L, bi) {
+  const parts = [];
+  for (const sd of ['l', 'r']) {
+    const Tp = L('thigh_' + sd), K = L('calf_' + sd), F = L('foot_' + sd), sg = Math.sign(K.x) || 1, x0 = K.x;
+    const k = (Tp.y - F.y) / 0.884, cb = bi('calf_' + sd), tb = bi('thigh_' + sd);
+    const yb = F.y - 0.062 * k, shinH = K.y - yb + 0.02 * k, ys = yb + shinH / 2, zF = K.z + 0.075 * k, W = 0.25 * k;
+    const add = (g, slot, bone, m) => parts.push({ g, slot, bone, m });
+    // shin: face, team-colour graphic panel, edge ridges with pinstripes
+    add(pillow(W, shinH, 0.085 * k, 0.04 * k), 'white', cb, gm(x0, ys, zF + 0.045 * k));
+    add(pillow(W * 0.58, shinH * 0.5, 0.02 * k, 0.03 * k), 'jersey', cb, gm(x0, ys - shinH * 0.13, zF + 0.085 * k));
+    add(pillow(W * 0.44, shinH * 0.08, 0.02 * k, 0.01 * k), 'trim', cb, gm(x0, ys + shinH * 0.2, zF + 0.086 * k));
+    for (const e of [-1, 1]) {
+      add(pillow(0.036 * k, shinH * 0.94, 0.03 * k, 0.015 * k), 'white', cb, gm(x0 + e * 0.098 * k, ys, zF + 0.084 * k));
+      add(pillow(0.007 * k, shinH * 0.86, 0.012 * k, 0.003 * k), 'trim', cb, gm(x0 + e * 0.071 * k, ys, zF + 0.088 * k));
+    }
+    // outer roll down the whole pad, inner calf wing, toe bridge, straps round the back
+    add(sausage(new THREE.Vector3(x0 + sg * 0.128 * k, yb + 0.03 * k, zF + 0.03 * k), new THREE.Vector3(x0 + sg * 0.128 * k, K.y + 0.07 * k, zF + 0.03 * k), 0.036 * k, 12), 'white', cb);
+    add(pillow(0.028 * k, shinH * 0.78, 0.15 * k, 0.012 * k), 'white', cb, gm(x0 - sg * 0.112 * k, ys + 0.02 * k, zF - 0.035 * k));
+    add(pillow(0.2 * k, 0.065 * k, 0.12 * k, 0.03 * k), 'jersey', cb, gm(x0, yb + 0.02 * k, zF + 0.075 * k, -0.25));
+    for (const f of [0.3, 0.68]) add(pillow(0.205 * k, 0.024 * k, 0.13 * k, 0.008 * k, 0.004 * k), 'dark', cb, gm(x0, yb + shinH * f, K.z - 0.04 * k));
+    // knee stack and landing strip
+    add(pillow(0.23 * k, 0.14 * k, 0.11 * k, 0.035 * k), 'jersey', cb, gm(x0, K.y + 0.03 * k, zF + 0.055 * k));
+    add(pillow(0.236 * k, 0.022 * k, 0.112 * k, 0.008 * k), 'trim', cb, gm(x0, K.y - 0.03 * k, zF + 0.056 * k));
+    // thigh rise with a trim band, strap behind
+    add(pillow(0.24 * k, 0.2 * k, 0.075 * k, 0.05 * k), 'white', tb, gm(x0, K.y + 0.19 * k, zF + 0.06 * k));
+    add(pillow(0.244 * k, 0.022 * k, 0.077 * k, 0.008 * k), 'trim', tb, gm(x0, K.y + 0.25 * k, zF + 0.061 * k));
+    add(sausage(new THREE.Vector3(x0 + sg * 0.128 * k, K.y + 0.08 * k, zF + 0.03 * k), new THREE.Vector3(x0 + sg * 0.128 * k, K.y + 0.27 * k, zF + 0.03 * k), 0.034 * k, 12), 'white', tb);
+    add(pillow(0.2 * k, 0.024 * k, 0.16 * k, 0.008 * k, 0.004 * k), 'dark', tb, gm(x0, K.y + 0.16 * k, Tp.z - 0.03 * k));
+  }
+  return parts;
+}
+// ---- player gloves model (supplied by Vince; no logo). Model space per glove: fingers point -y (tips at y=0), cuff up to
+// y≈0.23, back of the hand +z (left glove) / -z (right). Each glove is stretched onto the T-pose hand (sized from the
+// finger bones) and every vertex is weighted to its nearest hand / finger bone, so the fingers curl round the stick.
+// copy a geometry into plain (non-interleaved, non-indexed) arrays — three r128's toNonIndexed misreads interleaved data
+function plainGeo(src) {
+  const g = new THREE.BufferGeometry(), idx = src.index ? src.index.array : null, n = idx ? idx.length : src.attributes.position.count;
+  for (const k of ['position', 'normal', 'uv']) { const a = src.attributes[k]; if (!a) continue;
+    const sz = a.itemSize, out = new Float32Array(n * sz), get = [a.getX, a.getY, a.getZ, a.getW];
+    for (let i = 0; i < n; i++) { const j = idx ? idx[i] : i; for (let c = 0; c < sz; c++) out[i * sz + c] = get[c].call(a, j); }
+    g.setAttribute(k, new THREE.BufferAttribute(out, sz)); }
+  return g;
+}
+function modelGloveGeometry(L, bi) {
+  const SEG = (a, b, bone) => ({ a: L(a), b: L(b), bone: bi(bone) });
+  const parts = [[], [], [], []], K = { Shell: 0, Spine: 1, Palm: 2, Liner: 3 };
+  for (const [sd, nm] of [['l', 'Left'], ['r', 'Right']]) {
+    const H = L('hand_' + sd), I1 = L('index_01_' + sd), P1 = L('pinky_01_' + sd), tip = L('middle_04_leaf_' + sd), hb = bi('hand_' + sd);
+    const handLen = tip.distanceTo(H), k = handLen / 0.214;
+    const f2 = tip.clone().sub(H).normalize(), b2 = new THREE.Vector3(0, -1, 0), s2 = new THREE.Vector3().crossVectors(f2, b2);
+    const f1 = new THREE.Vector3(0, -1, 0), b1 = new THREE.Vector3(0, 0, sd === 'l' ? 1 : -1), s1 = new THREE.Vector3().crossVectors(f1, b1);
+    const meshes = []; RIG.pgloves.traverse(o => { if (o.isMesh && o.name.startsWith(nm)) meshes.push(o); });
+    // model hand region (below the cuff): centre and size
+    let mn = [9, 9], mx = [-9, -9], fw = [9, -9];
+    for (const o of meshes) if (/Shell/.test(o.name)) { const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y > 0.13) continue; const u = p.getX(i) * s1.x, w = p.getZ(i) * b1.z;
+        mn[0] = Math.min(mn[0], u); mx[0] = Math.max(mx[0], u); mn[1] = Math.min(mn[1], w); mx[1] = Math.max(mx[1], w); if (y < 0.035) { fw[0] = Math.min(fw[0], u); fw[1] = Math.max(fw[1], u); } } }
+    const Wm = new THREE.Vector3(0, 0.13, 0); Wm.addScaledVector(s1, (mn[0] + mx[0]) / 2).addScaledVector(b1, (mn[1] + mx[1]) / 2);
+    const across = I1.clone().sub(P1).length() + 0.055 * k;
+    const sf = handLen * 1.05 / 0.13, ss = across / Math.max(0.05, fw[1] - fw[0]), sb = 0.108 * k / Math.max(0.04, mx[1] - mn[1]);
+    const mid = I1.clone().add(P1).multiplyScalar(0.5), Wt = H.clone().addScaledVector(b2, 0.03 * k);
+    Wt.addScaledVector(s2, mid.clone().sub(H).dot(s2) + 0.004 * k);
+    // bone segments for the weights
+    const segs = [SEG('hand_' + sd, 'index_01_' + sd, 'hand_' + sd), SEG('hand_' + sd, 'middle_01_' + sd, 'hand_' + sd), SEG('hand_' + sd, 'pinky_01_' + sd, 'hand_' + sd)];
+    for (const fn of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (let j = 1; j <= 3; j++) segs.push(SEG(`${fn}_0${j}_${sd}`, j === 3 ? `${fn}_04_leaf_${sd}` : `${fn}_0${j + 1}_${sd}`, `${fn}_0${j}_${sd}`));
+    const segD = (p, s) => { const ab = s.b.clone().sub(s.a), t = clamp(p.clone().sub(s.a).dot(ab) / ab.lengthSq(), 0, 1); return p.distanceTo(s.a.clone().addScaledVector(ab, t)); };
+    for (const o of meshes) {
+      const kind = Object.keys(K).find(n => o.name.includes(n)); if (kind == null) continue;
+      const g = plainGeo(o.geometry), p = g.attributes.position, n = p.count;
+      const pos = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        v.set(p.getX(i), p.getY(i), p.getZ(i)).sub(Wm);
+        const a = v.dot(f1), c = v.dot(b1), d = v.dot(s1);
+        const q = Wt.clone().addScaledVector(f2, a * sf * (a < 0 ? 0.62 : 1)).addScaledVector(b2, c * sb).addScaledVector(s2, d * ss);
+        pos.set([q.x, q.y, q.z], i * 3);
+        if (a < -0.01 * sf) { si[i * 4] = hb; sw[i * 4] = 1; continue; }                  // cuff: rides on the wrist
+        const ds = segs.map(s => [s.bone, segD(q, s)]).sort((x, y) => x[1] - y[1]);
+        const w0 = 1 / (ds[0][1] ** 2 + 1e-5), w1 = ds[1][1] < ds[0][1] * 1.4 && ds[1][0] !== ds[0][0] ? 1 / (ds[1][1] ** 2 + 1e-5) : 0;
+        si[i * 4] = ds[0][0]; sw[i * 4] = w0 / (w0 + w1); si[i * 4 + 1] = ds[1][0]; sw[i * 4 + 1] = w1 / (w0 + w1);
+      }
+      const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      if (g.attributes.uv) out.setAttribute('uv', g.attributes.uv);
+      out.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); out.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      out.computeVertexNormals(); parts[K[kind]].push(out);
+    }
+  }
+  // one geometry, one group per material
+  const G = new THREE.BufferGeometry(), A = { position: [], normal: [], uv: [], skinIndex: [], skinWeight: [] }; let start = 0;
+  parts.forEach((list, mi) => { let cnt = 0;
+    for (const g of list) { const n = g.attributes.position.count; cnt += n;
+      for (const k of ['position', 'normal', 'skinIndex', 'skinWeight']) A[k].push(...g.attributes[k].array);
+      if (g.attributes.uv) A.uv.push(...g.attributes.uv.array); else A.uv.push(...new Array(n * 2).fill(0)); }
+    if (cnt) G.addGroup(start, cnt, mi); start += cnt; });
+  G.setAttribute('position', new THREE.Float32BufferAttribute(A.position, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(A.normal, 3));
+  G.setAttribute('uv', new THREE.Float32BufferAttribute(A.uv, 2)); G.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(A.skinIndex, 4));
+  G.setAttribute('skinWeight', new THREE.Float32BufferAttribute(A.skinWeight, 4)); G.computeBoundingSphere();
+  return G;
+}
+function modelGloveMaterials(colors) {          // shell (glove colour over the fabric pattern) · accent rolls (trim) · palm · cuff liner
+  const src = {}; RIG.pgloves.traverse(o => { if (o.isMesh) src[o.material.name] = o.material; });
+  const pick = re => Object.keys(src).find(n => re.test(n));
+  const shell = new THREE.MeshStandardMaterial({ map: src[pick(/Nylon/)].map, color: colors.pants, roughness: 0.78, skinning: true });
+  const accent = new THREE.MeshStandardMaterial({ color: colors.trim, roughness: 0.3, metalness: 0.05, skinning: true });
+  const palm = new THREE.MeshStandardMaterial({ map: src[pick(/Palm/)].map, color: 0xffffff, roughness: 0.9, skinning: true });
+  const liner = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.9, skinning: true });
+  shell.userData.plainKey = 'pants'; accent.userData.plainKey = 'trim';
+  return [shell, accent, palm, liner];
+}
+// ---- goalie pads model (supplied by Vince; 34", no logo; left pad, mirrored for the right). The model lies tilted, so its
+// long axis, width and face are found from the shape (principal axes); toe = the end with the calf-wrap straps.
+function pcaAxes(pos) {
+  const n = pos.length / 3, c = new THREE.Vector3();
+  for (let i = 0; i < n; i++) c.x += pos[i * 3], c.y += pos[i * 3 + 1], c.z += pos[i * 3 + 2]; c.divideScalar(n);
+  const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < n; i++) { const d = [pos[i * 3] - c.x, pos[i * 3 + 1] - c.y, pos[i * 3 + 2] - c.z]; for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) C[a][b] += d[a] * d[b]; }
+  const power = skip => { let v = new THREE.Vector3(0.6, 0.5, 0.4);
+    for (let it = 0; it < 80; it++) { v = new THREE.Vector3(C[0][0] * v.x + C[0][1] * v.y + C[0][2] * v.z, C[1][0] * v.x + C[1][1] * v.y + C[1][2] * v.z, C[2][0] * v.x + C[2][1] * v.y + C[2][2] * v.z);
+      for (const s of skip) v.addScaledVector(s, -v.dot(s)); v.normalize(); } return v; };
+  const e1 = power([]), e2 = power([e1]), e3 = new THREE.Vector3().crossVectors(e1, e2);
+  return { c, e1, e2, e3 };
+}
+function modelPadGeometry(L, bi) {
+  const src = {}; RIG.gpads.traverse(o => { if (o.isMesh) src[/Shell/.test(o.name) ? 0 : /Strap/.test(o.name) ? 1 : 2] = plainGeo(o.geometry); });
+  const sp = src[0].attributes.position.array, A = pcaAxes(sp), Lx = A.e1.clone(), nrm = A.e3.clone();
+  const strapC = new THREE.Vector3(); { const a = src[1].attributes.position.array; for (let i = 0; i < a.length; i += 3) strapC.add(new THREE.Vector3(a[i], a[i + 1], a[i + 2])); strapC.divideScalar(a.length / 3); }
+  if (strapC.clone().sub(A.c).dot(Lx) > 0) Lx.negate();                  // long axis points toe → top
+  if (nrm.z < 0) nrm.negate();                                           // face points toward +z (the graphic side)
+  const W = new THREE.Vector3().crossVectors(Lx, nrm);                   // width → +x on the left leg
+  const loc = (x, y, z) => { const d = new THREE.Vector3(x, y, z).sub(A.c); return [d.dot(W), d.dot(Lx), d.dot(nrm)]; };
+  // pad extents (shell): bottom, width centre, back of the face along the middle
+  let lo = 9, wmn = 9, wmx = -9; for (let i = 0; i < sp.length; i += 3) { const q = loc(sp[i], sp[i + 1], sp[i + 2]); lo = Math.min(lo, q[1]); wmn = Math.min(wmn, q[0]); wmx = Math.max(wmx, q[0]); }
+  const wc = (wmn + wmx) / 2; let back = 9; for (let i = 0; i < sp.length; i += 3) { const q = loc(sp[i], sp[i + 1], sp[i + 2]); if (Math.abs(q[0] - wc) < 0.04) back = Math.min(back, q[2]); }
+  const out = [[], [], []];
+  for (const sd of ['l', 'r']) {
+    const Tp = L('thigh_' + sd), K = L('calf_' + sd), F = L('foot_' + sd), k = (Tp.y - F.y) / 0.884, mirror = Math.sign(K.x) < 0;
+    const cb = bi('calf_' + sd), tb = bi('thigh_' + sd), yb = F.y - 0.07 * k, zBack = K.z + 0.045 * k;
+    for (let m = 0; m < 3; m++) {
+      const g = src[m], p = g.attributes.position.array, n = p.length / 3, pos = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        const q = loc(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+        const x = K.x + (mirror ? -1 : 1) * (q[0] - wc) * k * 1.1, y = yb + (q[1] - lo) * k, z = zBack + (q[2] - back) * k;
+        pos.set([x, y, z], i * 3);
+        const t = clamp((y - (K.y - 0.03 * k)) / (0.12 * k), 0, 1);         // shin → thigh, blended across the knee
+        si[i * 4] = cb; sw[i * 4] = 1 - t; si[i * 4 + 1] = tb; sw[i * 4 + 1] = t;
+      }
+      if (mirror) for (let t = 0; t < n; t += 3) for (const arr of [[pos, 3], [si, 4], [sw, 4]]) {   // mirrored copy: flip the winding
+        const [a, s] = arr; for (let c = 0; c < s; c++) { const v = a[(t + 1) * s + c]; a[(t + 1) * s + c] = a[(t + 2) * s + c]; a[(t + 2) * s + c] = v; } }
+      const uv = g.attributes.uv ? g.attributes.uv.array.slice() : new Float32Array(n * 2);
+      if (mirror) for (let t = 0; t < n; t += 3) for (let c = 0; c < 2; c++) { const v = uv[(t + 1) * 2 + c]; uv[(t + 1) * 2 + c] = uv[(t + 2) * 2 + c]; uv[(t + 2) * 2 + c] = v; }
+      const og = new THREE.BufferGeometry(); og.setAttribute('position', new THREE.BufferAttribute(pos, 3)); og.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      og.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); og.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); og.computeVertexNormals();
+      out[m].push(og);
+    }
+  }
+  const G = new THREE.BufferGeometry(), Acc = { position: [], normal: [], uv: [], skinIndex: [], skinWeight: [] }; let start = 0;
+  out.forEach((list, mi) => { let cnt = 0; for (const g of list) { cnt += g.attributes.position.count; for (const k of Object.keys(Acc)) Acc[k].push(...g.attributes[k].array); } G.addGroup(start, cnt, mi); start += cnt; });
+  G.setAttribute('position', new THREE.Float32BufferAttribute(Acc.position, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(Acc.normal, 3));
+  G.setAttribute('uv', new THREE.Float32BufferAttribute(Acc.uv, 2)); G.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Acc.skinIndex, 4));
+  G.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Acc.skinWeight, 4)); G.computeBoundingSphere();
+  return G;
+}
+function modelPadMaterials(colors) {             // shell (ice-blue graphic → team colour) · calf-wrap straps · rivets
+  const src = {}; RIG.gpads.traverse(o => { if (o.isMesh) src[/Shell/.test(o.name) ? 0 : /Strap/.test(o.name) ? 1 : 2] = o.material; });
+  const shell = new THREE.MeshStandardMaterial({ map: src[0].map, roughness: 0.55, skinning: true });
+  const u = { value: new THREE.Color(accentOf(colors)) }; shell.userData.accentU = u;
+  shell.onBeforeCompile = sh => {
+    sh.uniforms.uAccent = u;
+    sh.fragmentShader = 'uniform vec3 uAccent;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { vec3 c = diffuseColor.rgb; float mx = max(c.r, max(c.g, c.b)), blu = c.b - max(c.r, c.g);
+        diffuseColor.rgb = mix(c, uAccent * clamp(mx / 0.75, 0.45, 1.25), smoothstep(0.05, 0.16, blu)); }`);
+  };
+  shell.customProgramCacheKey = () => 'goaliePadModel';
+  const straps = new THREE.MeshStandardMaterial({ map: src[1].map, color: 0xffffff, roughness: 0.85, skinning: true });
+  const rivets = new THREE.MeshStandardMaterial({ color: 0xd8dce2, roughness: 0.25, metalness: 0.8, skinning: true });
+  return [shell, straps, rivets];
+}
+// gloves + pads go into each body template (so every cloned player gets them, bound to its own skeleton)
+function buildGearTemplates(gender) {
+  const RG = RIG[gender]; if (!RG.scene || RG.gloves) return;
+  const sc = RG.scene, body = rigBody(sc), L = rigLocal(sc, body), bones = body.skeleton.bones, bi = n => Math.max(0, bones.findIndex(b => b.name === n));
+  const base = new THREE.MeshStandardMaterial({ skinning: true });
+  const dummyKit = { jersey: 0x1e5bd8, trim: 0xffffff, pants: 0x222222, helmet: 0xffffff };
+  for (const [name, parts] of [['Gloves', RIG.pgloves ? null : gloveParts(L, bi)], ['GoaliePads', RIG.gpads ? null : padParts(L, bi)]]) {
+    const m = parts ? new THREE.SkinnedMesh(mergeGear(parts, true), base) : name === 'Gloves' ? new THREE.SkinnedMesh(modelGloveGeometry(L, bi), modelGloveMaterials(dummyKit)) : new THREE.SkinnedMesh(modelPadGeometry(L, bi), modelPadMaterials(dummyKit));
+    if (!parts) m.userData.model = true; m.name = name; m.frustumCulled = false; m.castShadow = true;
+    m.position.copy(body.position); m.quaternion.copy(body.quaternion); m.scale.copy(body.scale);
+    body.parent.add(m); m.bind(body.skeleton, body.bindMatrix);
+    RG[name === 'Gloves' ? 'gloves' : 'pads'] = m;
+  }
+}
+// ---- catcher (trapper) and blocker: live in the player's root space and follow the hands (+x = forward) ----
+function catcherGeometry() {
+  const parts = [], add = (g, slot, m) => parts.push({ g, slot, m });
+  // body: a tall rounded mitt, padded, in team colour, with a trim rim
+  const body = new THREE.Shape(); body.absellipse(0, 0, 0.125, 0.19, 0, Math.PI * 2, false, 0);
+  const bg = new THREE.ExtrudeGeometry(body, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.018, bevelSegments: 3, curveSegments: 22 });
+  bg.translate(0, 0, -0.015); add(bg, 'main', gm(-0.01, 0.1, -0.01, 0, Math.PI / 2, 0));
+  const rim = new THREE.TorusGeometry(1, 0.075, 6, 40); rim.scale(0.13, 0.195, 0.13);
+  add(rim, 'trim', gm(0.0, 0.1, -0.01, 0, Math.PI / 2, 0));
+  // pocket: a padded dome on the catching side, with a darker centre
+  const dome = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2); dome.scale(0.095, 0.035, 0.14);
+  add(dome, 'white', gm(0.035, 0.08, -0.015, 0, 0, -Math.PI / 2));
+  // T-web lattice at the top, on the thumb side
+  const wx = 0.03, wy = 0.26, wz = 0.07;
+  for (const dz of [-0.035, 0, 0.035]) add(new THREE.BoxGeometry(0.014, 0.11, 0.009), 'dark', gm(wx, wy, wz + dz));
+  for (const dy of [-0.03, 0.02]) add(new THREE.BoxGeometry(0.014, 0.009, 0.09), 'dark', gm(wx, wy + dy, wz));
+  add(new THREE.BoxGeometry(0.02, 0.13, 0.02), 'main', gm(wx - 0.005, wy - 0.005, wz + 0.052));
+  // thumb ridge and finger-side roll
+  add(sausage(new THREE.Vector3(0.01, -0.06, 0.1), new THREE.Vector3(0.01, 0.2, 0.105), 0.028), 'main');
+  add(sausage(new THREE.Vector3(0.0, -0.04, -0.125), new THREE.Vector3(0.0, 0.22, -0.11), 0.03), 'main');
+  // cuff
+  add(pillow(0.1, 0.12, 0.17, 0.03), 'main', gm(-0.03, -0.15, -0.005, 0, Math.PI / 2, 0));
+  add(pillow(0.104, 0.022, 0.174, 0.008), 'trim', gm(-0.03, -0.11, -0.005, 0, Math.PI / 2, 0));
+  return mergeGear(parts, false);
+}
+function blockerGeometry() {
+  const parts = [], add = (g, slot, m) => parts.push({ g, slot, m });
+  // board facing forward: trim border plate behind, white padded face, team-colour panel, side roll
+  add(pillow(0.025, 0.4, 0.25, 0.04, 0.008), 'trim', gm(0.012, 0.05, 0));
+  add(pillow(0.045, 0.38, 0.23, 0.035, 0.016), 'white', gm(0.03, 0.05, 0));
+  add(pillow(0.012, 0.2, 0.14, 0.03, 0.005), 'jersey', gm(0.054, 0.08, -0.01));
+  add(pillow(0.012, 0.03, 0.17, 0.01, 0.004), 'trim', gm(0.054, -0.06, -0.01));
+  add(sausage(new THREE.Vector3(0.03, -0.12, 0.118), new THREE.Vector3(0.03, 0.22, 0.118), 0.022), 'white');
+  // the glove behind the board, and its cuff
+  add(pillow(0.11, 0.13, 0.13, 0.035), 'main', gm(-0.045, 0.0, 0));
+  add(pillow(0.1, 0.12, 0.15, 0.03), 'main', gm(-0.06, -0.13, 0));
+  add(pillow(0.104, 0.022, 0.154, 0.008), 'trim', gm(-0.06, -0.08, 0));
+  return mergeGear(parts, false);
+}
+// Catcher and blocker models (made by Vince with Gemini): parts are recoloured per team by material name.
+// Model space: front faces +z, up +y, width along x. GEM_FIT turns them to face the shooter (+x) and sizes them.
+const GEM_FIT = { catcher: { s: 1.12, y: 0.085, x: 0, z: 0, ry: Math.PI / 2 }, blocker: { s: 1.12, y: 0.045, x: 0.0, z: 0, ry: Math.PI / 2 } };
+const accentOf = c => lum(c.jersey) < 185 ? c.jersey : c.trim;         // away whites: graphics take the team colour from the trim
+function gemGear(sc, F, colors, mats) {
+  const outer = new THREE.Group(), inner = new THREE.Group(); outer.add(inner);
+  inner.rotation.y = F.ry; inner.scale.setScalar(F.s); inner.position.set(F.x, F.y, F.z);
+  const std = (c, r) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0.02 });
+  const team = key => { const m = std(key === 'accent' ? accentOf(colors) : colors[key], 0.45); m.userData.plainKey = key; mats.push(m); return m; };
+  const pick = n => /Primary/.test(n) ? std(0xeceef2, 0.5) : /Secondary/.test(n) ? team('accent') : /Piping/.test(n) ? team('trim')
+    : /Palm/.test(n) ? std(0xa89c88, 0.86) : /Lace/.test(n) ? std(0xe8eaec, 0.8) : /Carbon/.test(n) ? std(0x2a2c30, 0.35) : std(0x0b0c10, 0.7);
+  sc.updateMatrixWorld(true);
+  sc.traverse(o => { if (o.isMesh) { const m = new THREE.Mesh(o.geometry, pick(o.material.name || '')); m.applyMatrix4(o.matrixWorld); m.castShadow = true; inner.add(m); } });
+  return outer;
+}
+function buildGoalieGear(colors) {
+  if (RIG.gemCatcher && RIG.gemBlocker) {
+    const mats = [];
+    return { pads: [], glove: gemGear(RIG.gemCatcher, GEM_FIT.catcher, colors, mats), blocker: gemGear(RIG.gemBlocker, GEM_FIT.blocker, colors, mats), gearMats: mats };
+  }
+  if (!RIG.catcherGeo) { RIG.catcherGeo = catcherGeometry(); RIG.blockerGeo = blockerGeometry(); }
+  const gmC = gearMaterial(colors, false, 'jersey'), gmB = gearMaterial(colors, false, 'jersey');
+  const glove = new THREE.Group(), blocker = new THREE.Group();
+  const gmesh = new THREE.Mesh(RIG.catcherGeo, gmC), bmesh = new THREE.Mesh(RIG.blockerGeo, gmB); gmesh.scale.setScalar(1.15);
+  gmesh.castShadow = bmesh.castShadow = true; glove.add(gmesh); blocker.add(bmesh);
+  return { pads: [], glove, blocker, gearMats: [gmC, gmB] };
 }
 
 // Skates: "Hockey Skate" by HKY (Sketchfab, CC BY 4.0), cut from 46k to ~2.7k triangles. Model units: toe +x, up +y,
@@ -1266,9 +1631,12 @@ class RigPlayer {
         if (/SuperHero|Body/i.test(o.name)) { o.material = rigUniformMaterial(o.material, colors, goalie); this.bodyMat = o.material; this.bodyMat.userData.u.uSkin.value.set(...look.skin); }
         else if (/Eyebrows/i.test(o.name)) { o.material = o.material.clone(); this.browMat = o.material; }
         else if (o.name === 'Jersey') { o.material = rigUniformMaterial(RIG.jerseyBase, colors, goalie, true); this.jerseyMat = o.material; }
+        else if (o.name === 'Gloves') { o.visible = !goalie; if (!goalie) { o.material = Array.isArray(o.material) ? modelGloveMaterials(colors) : gearMaterial(colors, true, 'pants'); (this.gearMats = this.gearMats || []).push(...[].concat(o.material).filter(m => m.userData.plainKey || m.userData.u)); } }
+        else if (o.name === 'GoaliePads') { o.visible = !!goalie; if (goalie) { o.material = Array.isArray(o.material) ? modelPadMaterials(colors) : gearMaterial(colors, true, 'jersey'); (this.gearMats = this.gearMats || []).push(...[].concat(o.material).filter(m => m.userData.plainKey || m.userData.u || m.userData.accentU)); } }
       }
     });
     if (RG.jersey && this.bodyMat) this.bodyMat.userData.u.uJerseyOn.value = 1;
+    if (RG.gloves && this.bodyMat && !goalie) this.bodyMat.userData.u.uGloves.value = 1;
     this.bones = {};
     this.model.traverse(o => { if (o.isBone || o.type === 'Bone' || /^(Head|hand_r|hand_l|spine_0\d|pelvis|neck_01|upperarm_[lr]|lowerarm_[lr])$/.test(o.name)) this.bones[o.name] = o; });
     // attach props to bones while in rest (T) pose so world placement is preserved
@@ -1289,7 +1657,7 @@ class RigPlayer {
     }
     for (const p of headProps) { p.castShadow = true; this.model.add(p); this.model.updateMatrixWorld(true); head.attach(p); }
     if (goalie) {
-      const G = props.userData.gear; this.gear = G;
+      const G = props.userData.gear; this.gear = G; (this.gearMats = this.gearMats || []).push(...G.gearMats);
       for (const { mesh, bone } of G.pads) { this.model.add(mesh); this.model.updateMatrixWorld(true); (this.bones[bone] || this.model).attach(mesh); }
       this.root.add(G.glove); this.root.add(G.blocker);
     }
@@ -1376,7 +1744,7 @@ class RigPlayer {
     const u = this.bodyMat && this.bodyMat.userData.u;
     for (const mt of [this.bodyMat, this.jerseyMat]) { const u = mt && mt.userData.u; if (u) { u.uJersey.value.setHex(colors.jersey); u.uTrim.value.setHex(colors.trim); u.uPants.value.setHex(colors.pants); u.uStyle.value = style || 0; } }
     if (this.helmMat) this.helmMat.color.setHex(colors.helmet);
-    if (this.gear) { this.gear.mats.main.color.setHex(colors.jersey); this.gear.mats.trim.color.setHex(colors.trim); }
+    for (const m of this.gearMats || []) setGearColors(m, colors);
   }
   update(dt, lean, stickMode) {
     if (this.upLock > 0) this.upLock -= dt;
@@ -1402,6 +1770,11 @@ class RigPlayer {
       if (this.reach.glove) { p.z = Math.max(-1.0, Math.min(-0.15, p.z)); gl.lerp(p, 0.85); }
       else { p.z = Math.max(0.15, Math.min(0.9, p.z)); bk.lerp(p, 0.85); }
     }
+    if (this.stick && this.stick.goalieModel && !(this.reach && !this.reach.glove)) {
+      // goalie stick: the blocker hand holds it just above the paddle, so put the hand there (aimed toward the natural stance)
+      const T = this.bladeTarget, heel = RigPlayer.t6.set(T.x, 0.004, T.z);
+      bk.copy(heel).addScaledVector(GSTICK_M.stance, GSTICK_M.grip);
+    }
     this.root.localToWorld(gl); this.root.localToWorld(bk);
     this._twoBoneIK(B.upperarm_l, B.lowerarm_l, B.hand_l, gl);
     this._twoBoneIK(B.upperarm_r, B.lowerarm_r, B.hand_r, bk);
@@ -1416,6 +1789,7 @@ class RigPlayer {
   _poseStick(stickMode) {
     const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP;
     const goalie = stickMode === 'goalie';
+    if (st.goalieModel) return this._poseGoalieStick();
     if (st.model) return this._poseModelStick();
     const grip = this._bonePos(goalie ? 'hand_r' : 'hand_l', RigPlayer.t1);
     // blade direction: flat on the ice, continuing outward from the shaft
@@ -1439,6 +1813,33 @@ class RigPlayer {
       this.root.localToWorld(p);
       this._twoBoneIK(this.bones.upperarm_r, this.bones.lowerarm_r, this.bones.hand_r, p);
     }
+  }
+  // goalie stick (one solid piece): the blade's bottom edge stays on the ice at the target, and the stick is turned and
+  // its blade face tilted (as a real goalie does) so the shaft runs straight into the blocker hand
+  _poseGoalieStick() {
+    const M = GSTICK_M, S = M.S, T = this.bladeTarget, UP = RigPlayer.UP;
+    const grip = this._bonePos('hand_r', RigPlayer.t1);
+    const dm = RigPlayer.t2.copy(M.butt).sub(M.heel), Lm = dm.length(); dm.divideScalar(Lm);
+    const a = dm.x, b = dm.y, reach = M.grip, midOff = (M.mid - M.heel.x) * S;
+    const bdir = RigPlayer.t4.set(0.15, 0, -1).normalize(), n = RigPlayer.t5, g = RigPlayer.t6, heel = RigPlayer.t3;
+    let cs = 1, sn = 0;
+    for (let it = 0; it < 4; it++) {
+      heel.copy(T).addScaledVector(bdir, -midOff); heel.y = 0.004;
+      g.copy(grip).sub(heel); let len = g.length();
+      if (len > reach) { const h = RigPlayer.t7.set(g.x, 0, g.z).normalize(); heel.addScaledVector(h, len - reach); g.copy(grip).sub(heel); len = g.length(); }
+      g.divideScalar(len || 1);
+      cs = clamp(g.y / b, -1, 1); sn = Math.sqrt(1 - cs * cs);
+      // the stick's horizontal heading is (a, b·sin) in (blade, back-toward-goalie) terms: turn the blade to match
+      const ang = Math.atan2(b * sn, a), hx = g.x, hz = g.z, hl = Math.hypot(hx, hz) || 1, c = Math.cos(-ang), s = Math.sin(-ang);
+      bdir.set((hx * c + hz * s) / hl, 0, (-hx * s + hz * c) / hl);
+    }
+    n.set(bdir.z, 0, -bdir.x);                                         // horizontal, 90° from the blade (toward the goalie)
+    const up = RigPlayer.t7.copy(UP).multiplyScalar(cs).addScaledVector(n, sn), side = RigPlayer.t8.crossVectors(bdir, up);
+    const m = this.stick.goalieModel.matrix;
+    m.makeBasis(bdir, up, side).scale(RigPlayer.t6.set(S, S, S));
+    const off = RigPlayer.t6.copy(M.heel).applyMatrix4(m);
+    m.setPosition(heel.x - off.x, heel.y - off.y, heel.z - off.z);
+    this.stick.goalieModel.matrixWorldNeedsUpdate = true;
   }
   // model stick: blade flat on the ice at the target, shaft at the stick's own angle, both hands brought onto the shaft
   _poseModelStick() {
@@ -3554,7 +3955,7 @@ function syncRigGoalie(g, dt) {
     r.reach.p.set(_tv.x, Math.max(0.5 + Math.min(0.9, Math.abs(_tv.z) * 0.6), (puck.y || 0) + 0.15), _tv.z); r.reach.glove = _tv.z < 0;
   } else r.reach = null;
   if (puck.owner === g) { _tv.set(puck.x, 0.03, puck.z); r.root.worldToLocal(_tv); r.bladeTarget.copy(_tv); }
-  else r.bladeTarget.set(0.62, 0.03, -0.02);
+  else r.bladeTarget.set(0.68, 0.03, -0.16);   // blade over the five-hole
   r.update(dt, -0.42, 'goalie');   // negative lean = chest up, square to the shooter
 }
 const rigGender = () => LG().g;
