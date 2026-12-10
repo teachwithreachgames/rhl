@@ -897,14 +897,14 @@ function rigUniformMaterial(base, colors, goalie, cloth) {
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.u);
     sh.vertexShader = 'attribute vec3 zone;\nvarying vec3 vBind;\nuniform float uGoalie, uSkates, uJerseyOn, uGloves;\n' + sh.vertexShader.replace('#include <begin_vertex>', vtx);
-    sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uJersey, uTrim, uPants, uSkin, uSkinCol;\nuniform float uFire, uGoalie, uStyle, uSkinLift;\n' +
+    sh.fragmentShader = 'varying vec3 vBind;\nuniform vec3 uJersey, uTrim, uPants, uSkin, uSkinCol;\nuniform float uFire, uGoalie, uStyle, uSkinLift, uGloves;\n' +
       sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       {
         float ax = abs(vBind.x), y = vBind.y;
         float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
         float shade = clamp(0.55 + lum * 1.1, 0.6, 1.15);
         vec3 col = diffuseColor.rgb; bool dressed = true, cloth = ${cloth ? 'true' : 'false'};
-        if (!cloth && uGoalie > 0.5 && ax > 0.715) discard;                 // goalie's bare hands: hidden inside the blocker and catcher
+        if (!cloth && (uGoalie > 0.5 || uGloves > 0.5) && ax > 0.715) discard;   // bare hands: hidden inside the gloves / blocker / catcher
         if (!cloth && ax > 0.70) col = uPants * 0.9;                        // gloves
         else if (!cloth && ax > 0.64) col = uTrim;                          // glove cuff
         else if (!cloth && y > 1.565 && ax < 0.2) dressed = false;          // neck + head: skin
@@ -980,6 +980,9 @@ const STICK_M = {
   butt: new THREE.Vector3(0, -15.3, 0),                           // top of the shaft
   joint: new THREE.Vector3(0, 146, 0),                            // where the shaft piece meets the blade piece
   len: 0.25,                                                      // blade length in world units (after scaling)
+  shaft: 1.5,                                                     // top glove → blade hosel (world units): the stick keeps this length
+  maxEl: 0.84,                                                    // steepest the shaft may stand (radians, ≈48°)
+  sole: 0.027,                                                    // heel landmark → bottom of the blade
   S: 0.0105,                                                      // centimetres → world units
 };
 // the model is split once into a blade piece and a shaft piece, so the blade can lie flat while the shaft
@@ -1394,10 +1397,17 @@ function modelGloveGeometry(L, bi) {
     const sf = handLen * 1.05 / 0.13, ss = across / Math.max(0.05, fw[1] - fw[0]), sb = 0.108 * k / Math.max(0.04, mx[1] - mn[1]);
     const mid = I1.clone().add(P1).multiplyScalar(0.5), Wt = H.clone().addScaledVector(b2, 0.03 * k);
     Wt.addScaledVector(s2, mid.clone().sub(H).dot(s2) + 0.004 * k);
-    // bone segments for the weights
-    const segs = [SEG('hand_' + sd, 'index_01_' + sd, 'hand_' + sd), SEG('hand_' + sd, 'middle_01_' + sd, 'hand_' + sd), SEG('hand_' + sd, 'pinky_01_' + sd, 'hand_' + sd)];
-    for (const fn of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (let j = 1; j <= 3; j++) segs.push(SEG(`${fn}_0${j}_${sd}`, j === 3 ? `${fn}_04_leaf_${sd}` : `${fn}_0${j + 1}_${sd}`, `${fn}_0${j}_${sd}`));
-    const segD = (p, s) => { const ab = s.b.clone().sub(s.a), t = clamp(p.clone().sub(s.a).dot(ab) / ab.lengthSq(), 0, 1); return p.distanceTo(s.a.clone().addScaledVector(ab, t)); };
+    // the grip is shaped into the glove once: fingers past the palm wrap round the axis where the stick passes (same point
+    // as RigPlayer._initGrip), so the whole glove can ride rigidly on the hand bone and never tears apart
+    const fingLen = mid.clone().sub(H).length(), Kb = H.clone().lerp(mid, 0.85), R = fingLen * 0.4, palmDir = b2.clone().negate();
+    const C = Kb.clone().addScaledVector(palmDir, R), Rn = R + 0.012 * k, TH = 2.15;
+    const curl = q => {
+      const d = q.clone().sub(Kb), u = d.dot(f2); if (u <= 0) return q;
+      const vb = d.dot(b2), w = d.clone().addScaledVector(f2, -u).addScaledVector(b2, -vb);
+      const th = Math.min(u / Rn, TH), rho = Math.max(0.004, R + vb), extra = Math.max(0, u - TH * Rn);
+      const radial = b2.clone().multiplyScalar(Math.cos(th)).addScaledVector(f2, Math.sin(th)), tang = b2.clone().multiplyScalar(-Math.sin(th)).addScaledVector(f2, Math.cos(th));
+      return C.clone().addScaledVector(radial, rho).add(w).addScaledVector(tang, extra);
+    };
     for (const o of meshes) {
       const kind = Object.keys(K).find(n => o.name.includes(n)); if (kind == null) continue;
       const g = plainGeo(o.geometry), p = g.attributes.position, n = p.count;
@@ -1405,12 +1415,10 @@ function modelGloveGeometry(L, bi) {
       for (let i = 0; i < n; i++) {
         v.set(p.getX(i), p.getY(i), p.getZ(i)).sub(Wm);
         const a = v.dot(f1), c = v.dot(b1), d = v.dot(s1);
-        const q = Wt.clone().addScaledVector(f2, a * sf * (a < 0 ? 0.62 : 1)).addScaledVector(b2, c * sb).addScaledVector(s2, d * ss);
+        const tp = a < 0 ? 1 - 0.3 * clamp(-a / 0.1, 0, 1) : 1;                         // cuff tapers in round the forearm
+        const q = curl(Wt.clone().addScaledVector(f2, a * sf * (a < 0 ? 0.62 : 1)).addScaledVector(b2, c * sb * tp).addScaledVector(s2, d * ss * tp));
         pos.set([q.x, q.y, q.z], i * 3);
-        if (a < -0.01 * sf) { si[i * 4] = hb; sw[i * 4] = 1; continue; }                  // cuff: rides on the wrist
-        const ds = segs.map(s => [s.bone, segD(q, s)]).sort((x, y) => x[1] - y[1]);
-        const w0 = 1 / (ds[0][1] ** 2 + 1e-5), w1 = ds[1][1] < ds[0][1] * 1.4 && ds[1][0] !== ds[0][0] ? 1 / (ds[1][1] ** 2 + 1e-5) : 0;
-        si[i * 4] = ds[0][0]; sw[i * 4] = w0 / (w0 + w1); si[i * 4 + 1] = ds[1][0]; sw[i * 4 + 1] = w1 / (w0 + w1);
+        si[i * 4] = hb; sw[i * 4] = 1;                                                    // rigid on the hand
       }
       const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       if (g.attributes.uv) out.setAttribute('uv', g.attributes.uv);
@@ -1683,7 +1691,7 @@ class RigPlayer {
     this.lo = null; this.up = null; this.full = null; this.loName = ''; this.upName = ''; this.fullName = '';
     this.bladeTarget = new THREE.Vector3(0.95, 0.03, 0.3);
     this._v = new THREE.Vector3(); this._g = new THREE.Vector3(); this._q = new THREE.Quaternion();
-    this._post = (goalie ? ['spine_01', 'upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'] : ['spine_01', 'upperarm_r', 'lowerarm_r'])
+    this._post = (goalie ? ['spine_01', 'upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'] : ['spine_01', 'upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'])
       .map(n => this.bones[n]).filter(Boolean);   // bones we adjust after the mixer
     this.reach = null;                             // goalie: {p: root-space point, glove: bool} to stretch toward on a save
     this._postQ = this._post.map(() => null);
@@ -1755,6 +1763,7 @@ class RigPlayer {
     this._post.forEach((b, i) => { (this._postQ[i] || (this._postQ[i] = new THREE.Quaternion())).copy(b.quaternion); });
     if (this._fingers) for (const [b, r] of this._fingers) { RigPlayer.gq1.copy(b.quaternion); b.quaternion.copy(r).slerp(RigPlayer.gq1, 0.6); }   // relaxed grip: 60% of the clip's finger curl
     const sp = this.bones.spine_01;
+    if (sp && this.twoHands && !(this.upLock > 0) && !this.full) lean = (lean || 0) + 0.28;   // hockey crouch: bent at the waist so the bottom hand reaches the stick
     if (sp && lean) sp.rotateX(lean);
     this.model.updateMatrixWorld(true);
     if (this.goalie && !this.full) this._goalieArms();
@@ -1852,7 +1861,7 @@ class RigPlayer {
       const h = this.bones['hand_' + sd], H = wp('hand_' + sd), I = wp('index_01_' + sd), P = wp('pinky_01_' + sd); if (!h || !I || !P) return;
       const fing = I.clone().add(P).multiplyScalar(0.5).sub(H), across = P.clone().sub(I).normalize();
       const n = new THREE.Vector3().crossVectors(fing, across).normalize(); if (n.y < 0) n.negate();   // palm side (faces up in the T-pose)
-      const C = H.clone().addScaledVector(fing, 0.8).addScaledVector(n, fing.length() * 0.3);
+      const C = H.clone().addScaledVector(fing, 0.85).addScaledVector(n, fing.length() * 0.4);   // = the axis the glove's fingers are curled round
       G[sd] = { C: C.applyMatrix4(h.matrixWorld.clone().invert()), a: across.applyQuaternion(h.getWorldQuaternion(new THREE.Quaternion()).invert()) };
     }
     this._grip = G; this._fingers = [];
@@ -1872,17 +1881,18 @@ class RigPlayer {
   _poseModelStick() {
     const st = this.stick, T = this.bladeTarget, UP = RigPlayer.UP, M = STICK_M, S = M.S, G = this._grip;
     const grip = RigPlayer.t1, gripNow = () => G ? this.root.worldToLocal(this._palm('l', grip)) : this._bonePos('hand_l', grip);
-    let sdir, L;
+    const hold = this.twoHands && !(this.upLock > 0) && !this.full;
+    let sdir, L, Jt = RigPlayer.g1;
     const place = () => {
       const bdir = RigPlayer.t2.set(T.x - grip.x, 0, T.z - grip.z);
       if (bdir.lengthSq() < 1e-4) bdir.set(1, 0, 0); bdir.normalize();
-      const heel = RigPlayer.t3.copy(T).addScaledVector(bdir, -st.bladeLen * 0.45); heel.y = Math.max(0.004, T.y - 0.03);
+      const heel = RigPlayer.t3.copy(T).addScaledVector(bdir, -st.bladeLen * 0.45); heel.y = Math.max(0.004, T.y - 0.03) + M.sole;
       const side = RigPlayer.t4.crossVectors(bdir, UP), mSide = RigPlayer.t5.crossVectors(M.edge, M.up);
       const bm = st.model.matrix;
       bm.makeBasis(bdir, UP, side).multiply(RigPlayer.m2.makeBasis(M.edge, M.up, mSide).transpose()).scale(RigPlayer.t6.set(S, S, S));
       const off = RigPlayer.t7.copy(M.heel).applyMatrix4(bm);
       bm.setPosition(heel.x - off.x, heel.y - off.y, heel.z - off.z);
-      const J = RigPlayer.t6.copy(M.joint).applyMatrix4(bm);
+      const J = RigPlayer.t6.copy(M.joint).applyMatrix4(bm); Jt.copy(J);
       sdir = RigPlayer.t7.copy(J).sub(grip); const lg = sdir.length() || 1; sdir.divideScalar(lg);
       const top = RigPlayer.t8.copy(grip).addScaledVector(sdir, -0.06); L = lg + 0.06;           // butt end just past the top glove
       const X = RigPlayer.t4.copy(bdir).addScaledVector(sdir, -bdir.dot(sdir)); if (X.lengthSq() < 1e-6) X.set(0, 0, 1); X.normalize().negate();
@@ -1894,11 +1904,27 @@ class RigPlayer {
     };
     gripNow(); place();
     const sW = RigPlayer.g6;
-    if (G) { sW.copy(sdir).transformDirection(this.root.matrixWorld); this._alignHand('l', sW); gripNow(); place(); }
+    if (hold) {
+      // full-length stick: the top hand slides along the line to the blade until it's one stick-length away (arm follows)
+      for (let it = 0; it < 2; it++) {
+        const dir = RigPlayer.g2.copy(grip).sub(Jt).normalize();
+        if (dir.y > Math.sin(M.maxEl)) { const h = Math.hypot(dir.x, dir.z) || 1, c = Math.cos(M.maxEl) / h; dir.set(dir.x * c, Math.sin(M.maxEl), dir.z * c); }
+        const want = dir.multiplyScalar(M.shaft).add(Jt);
+        want.z *= 0.45; want.sub(Jt).setLength(M.shaft).add(Jt);                // top hand in front of the body, not out at the side
+        this.root.localToWorld(want);
+        if (G) { const palm = this._palm('l', RigPlayer.g3), wr = RigPlayer.g4.setFromMatrixPosition(this.bones.hand_l.matrixWorld); want.sub(palm.sub(wr)); }
+        this._twoBoneIK(this.bones.upperarm_l, this.bones.lowerarm_l, this.bones.hand_l, want);
+        if (G) { sW.copy(sdir).transformDirection(this.root.matrixWorld); this._alignHand('l', sW); }
+        gripNow(); place();
+      }
+    } else if (G) { sW.copy(sdir).transformDirection(this.root.matrixWorld); this._alignHand('l', sW); gripNow(); place(); }
     st.model.matrixWorldNeedsUpdate = st.shaftMesh.matrixWorldNeedsUpdate = true;
     // bottom hand: its palm onto the shaft ~40% of the way down, gripping it the same way
     if (this.twoHands && !(this.upLock > 0) && !this.full) {
-      const d = Math.min(0.6, L * 0.42); sW.copy(sdir).transformDirection(this.root.matrixWorld);
+      // bottom hand: the point on the shaft its arm can reach (nearest the shoulder, a little lower), 30–60% down
+      const sh = this._bonePos('upperarm_r', RigPlayer.g3), reachR = this._armLen || (this._armLen = this._bonePos('upperarm_r', RigPlayer.g4).distanceTo(this._bonePos('lowerarm_r', RigPlayer.g5)) + this._bonePos('lowerarm_r', RigPlayer.g4).distanceTo(this._bonePos('hand_r', RigPlayer.g5)));
+      let d = 0, bd = 1e9; for (let t = 0.22; t <= 0.6; t += 0.02) { const q = RigPlayer.g4.copy(grip).addScaledVector(sdir, L * t).distanceTo(sh); if (q < bd - 0.005) { bd = q; d = L * t; } }   // nearest reachable point (ties → higher up)
+      sW.copy(sdir).transformDirection(this.root.matrixWorld);
       for (let it = 0; it < (G ? 2 : 1); it++) {
         const want = RigPlayer.g1.copy(grip).addScaledVector(sdir, d); this.root.localToWorld(want);
         if (G) { const palm = this._palm('r', RigPlayer.g2), wr = RigPlayer.g3.setFromMatrixPosition(this.bones.hand_r.matrixWorld); want.sub(palm.sub(wr)); }
@@ -2322,7 +2348,7 @@ function pass(s, mv, forced) {
 // ---------------- PUCK ----------------
 function stickPoint(s) {
   const cf = Math.cos(s.facing), sf = Math.sin(s.facing);
-  return { x: s.x + cf * 0.95 - sf * 0.3, z: s.z + sf * 0.95 + cf * 0.3 };
+  return { x: s.x + cf * 1.2 - sf * 0.38, z: s.z + sf * 1.2 + cf * 0.38 };
 }
 function checkGoalSeg(ox, x, z) {
   for (const side of [1, -1]) {
@@ -2387,8 +2413,8 @@ function updatePuck(dt) {
       o.hold -= dt; if (o.hold <= 0) goalieClear(o);
       return;
     }
-    const cf = Math.cos(o.facing), sf = Math.sin(o.facing), side = 0.3 + Math.sin(o.anim * 1.3) * 0.12;
-    puck.x = o.x + cf * 0.95 - sf * side; puck.z = o.z + sf * 0.95 + cf * side;
+    const cf = Math.cos(o.facing), sf = Math.sin(o.facing), side = 0.38 + Math.sin(o.anim * 1.3) * 0.12;
+    puck.x = o.x + cf * 1.2 - sf * side; puck.z = o.z + sf * 1.2 + cf * side;
     puck.vx = o.vx; puck.vz = o.vz;
     boardCollide(puck, CFG.PUCK_R, 0);
     if (live) checkGoalSeg(puck.px, puck.x, puck.z);
@@ -3966,7 +3992,7 @@ function syncRigSkater(s, dt) {
   // where the stick blade goes (player-local space; +x forward, +z = right side)
   const bt = r.bladeTarget;
   if (puck.owner === s) { _tv.set(puck.x, 0.03, puck.z); r.root.worldToLocal(_tv); bt.copy(_tv); }
-  else bt.set(1.0, 0.03, 0.32);
+  else bt.set(1.25, 0.03, 0.4);
   if (s.charging) bt.lerp(_tv2.set(-0.5, 1.45, 0.95), 0.15 + s.charge * 0.85);       // wind-up
   if (s.swingT > 0) {                                                               // shot / pass swing
     s.swingT -= dt;
