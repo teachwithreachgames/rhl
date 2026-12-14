@@ -160,20 +160,22 @@
   #replayTag i{width:12px;height:12px;border-radius:50%;background:#ff2a2a;animation:blink 1s steps(2) infinite}
   #replayTag small{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:0;color:#fffa}
   body.replaying #replayTag{display:flex}
-  #foHint{position:absolute;bottom:14%;left:0;right:0;text-align:center;font-size:16px;letter-spacing:1px;text-shadow:0 2px 0 #000;opacity:0;transition:opacity .2s}
+  #foHint{position:absolute;bottom:5%;left:0;right:0;text-align:center;font-size:13px;pointer-events:none;letter-spacing:1px;text-shadow:0 2px 0 #000;opacity:0;transition:opacity .2s}
   #foHint b{color:#ffd000}#foHint small{display:block;font-family:system-ui,sans-serif;font-size:12px;color:#fffb;margin-top:4px}
   #soBar{position:absolute;top:62px;left:50%;transform:translateX(-50%);display:none;flex-direction:column;gap:4px;background:#111827e6;border:2px solid #f2c300;border-radius:8px;padding:6px 12px}
   #soBar div{display:flex;align-items:center;gap:8px;font-size:15px}#soBar span{width:44px;font-size:13px;color:#9ad3ff}
   #soBar b{font-family:system-ui,sans-serif;font-size:18px;color:#fff6;width:18px;text-align:center}#soBar b.y{color:#3ddc84}#soBar b.n{color:#ff4d4d}#soBar b.up{color:#ffd000}
   body.so #nameBar{top:auto;bottom:16%}
-  #msg{position:absolute;top:32%;left:0;right:0;text-align:center;font-size:clamp(36px,9vw,96px);
-    color:#ffd000;text-shadow:0 5px 0 #b33a00,0 10px 18px #000;opacity:0;font-style:italic}
+  /* call-outs (BIG HIT!, SAVE!, GOAL!…) pop in the top-right corner so they never cover the play */
+  #msg{position:absolute;top:14px;right:18px;max-width:46vw;text-align:right;font-size:clamp(20px,3.4vw,40px);line-height:1;
+    color:#ffd000;text-shadow:0 3px 0 #b33a00,0 6px 12px #000;opacity:0;font-style:italic;transform-origin:100% 50%;pointer-events:none}
   #msg.show{animation:pop 1.3s ease-out forwards}
-  #msg.goal{color:#ff3b3b;text-shadow:0 5px 0 #fff,0 10px 20px #000}
-  #msg.fire{color:#ff7a00;text-shadow:0 5px 0 #ffd000,0 10px 20px #000}
-  #msg.save{color:#9ad3ff;text-shadow:0 5px 0 #1e3a8a,0 10px 20px #000;font-size:clamp(28px,6vw,64px)}
-  @keyframes pop{0%{opacity:0;transform:scale(2.2) rotate(-6deg)}15%{opacity:1;transform:scale(.95) rotate(-3deg)}
-    25%{transform:scale(1.05) rotate(-3deg)}80%{opacity:1}100%{opacity:0;transform:scale(1) rotate(-3deg)}}
+  #msg.goal{color:#ff3b3b;text-shadow:0 3px 0 #fff,0 6px 14px #000;font-size:clamp(26px,4.6vw,54px)}
+  #msg.fire{color:#ff7a00;text-shadow:0 3px 0 #ffd000,0 6px 14px #000}
+  #msg.save{color:#9ad3ff;text-shadow:0 3px 0 #1e3a8a,0 6px 14px #000;font-size:clamp(17px,2.8vw,32px)}
+  body.replaying #msg{top:calc(9vh + 46px)}
+  @keyframes pop{0%{opacity:0;transform:translateX(60px) scale(1.25) rotate(-4deg)}14%{opacity:1;transform:translateX(0) scale(.96) rotate(-3deg)}
+    24%{transform:scale(1.04) rotate(-3deg)}80%{opacity:1}100%{opacity:0;transform:scale(1) rotate(-3deg)}}
 
   /* ---------- Overlay screens ---------- */
   #overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
@@ -192,6 +194,12 @@
   .blink{animation:blink 1s steps(2) infinite}
   @keyframes blink{50%{opacity:0}}
 
+  .stars3{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .star3{display:flex;flex-direction:column;align-items:center;gap:3px;background:#0b1328d9;border:2px solid #f2c30088;border-radius:10px;padding:8px 12px;min-width:150px;font-size:13px}
+  .star3.me{border-color:#f2c300}.star3 small{font-family:system-ui,sans-serif;font-size:11px;color:#fffb}
+  .star3 .sl{color:#ffd000;font-size:15px;letter-spacing:2px;display:flex;flex-direction:column;align-items:center}.star3 .sl small{color:#9ad3ff;letter-spacing:1px;font-size:10px}
+  .sched .rw{color:#3ddc84}.sched .rl{color:#ff6b6b}.sched .ro{color:#ffb347}.sched .rn{color:#ffd000}.sched .rf{color:#fff6}
+  .sched .rdg{display:flex;flex-wrap:wrap;gap:6px 18px}.sched .rdg span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.sched .sc{color:#ffd000}
   /* ---------- Touch controls ---------- */
   #touch{display:none;position:fixed;inset:0;pointer-events:none;z-index:5}
   body.touch #touch{display:block}
@@ -515,6 +523,13 @@ function buildRink() {
   stand(60, -0.6, -Math.PI / 2, 44, 0);
 }
 
+let _glowTex = null;
+function glowTex() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, '#fff'); gr.addColorStop(0.25, '#fffa'); gr.addColorStop(1, '#fff0');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return (_glowTex = new THREE.CanvasTexture(c));
+}
 function makeNet(side) {
   const g = new THREE.Group();
   const red = new THREE.MeshLambertMaterial({ color: 0xd01818 });
@@ -527,11 +542,20 @@ function makeNet(side) {
   mesh.position.set(CFG.NET_D / 2, 0.6, 0); g.add(mesh);
   const back = new THREE.Mesh(box, new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.15, depthWrite: false }));
   back.position.copy(mesh.position); g.add(back);
-  const light = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), new THREE.MeshBasicMaterial({ color: 0x440000 }));
-  light.position.set(CFG.NET_D + 0.7, 2.5, 0); g.add(light);
+  // goal lamp: sits on top of the glass behind the net, flashes red on a goal
+  const lamp = new THREE.Group(); lamp.position.set(CFG.HX - CFG.GOAL_X + 0.15, 2.87, 0); g.add(lamp);
+  const steelD = new THREE.MeshLambertMaterial({ color: 0x2a2f38 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.5), steelD); base.position.y = 0.05; lamp.add(base);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.1, 16), steelD); collar.position.y = 0.15; lamp.add(collar);
+  const light = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x440000 }));
+  light.position.y = 0.2; light.scale.y = 1.35; lamp.add(light);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 10), steelD); cap.position.y = 0.47; lamp.add(cap);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xff2a2a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.scale.set(2.2, 2.2, 1); glow.position.y = 0.3; glow.visible = false; lamp.add(glow);
+  light.userData.glow = glow;
   g.position.set(side * CFG.GOAL_X, 0, 0); g.rotation.y = side > 0 ? 0 : Math.PI;
   scene.add(g);
-  const old = g.children.filter(c => c !== light);              // simple net, replaced by assets/net.glb once it loads
+  const old = g.children.filter(c => c !== lamp);              // simple net, replaced by assets/net.glb once it loads
   return { side, light, g, old };
 }
 // Vince's net model (made in Gemini), pre-sized in the build to the game's 4-wide, 1.8-deep goal.
@@ -3068,6 +3092,29 @@ function goalScored(team, side) {
   if (scorer) addStreak(scorer);
   for (const s of teams[1 - team]) { s.fire = 0; s.streak = 0; }
 }
+// three stars of the game: points for goals, assists, hits, shots and a win; goalies for saves, goals against and shutouts
+function threeStars() {
+  if (!game.pgst) return '';
+  const C = [], won = t => game.score[t] > game.score[1 - t], plural = (n, w) => `${n} ${w}${n === 1 ? '' : 'S'}`;
+  for (let t = 0; t < 2; t++) {
+    const R = roster(game.defs[t]), T = game.defs[t];
+    R.skaters.forEach((p, i) => {
+      const D = game.dressed && game.dressed[t], anyD = D && D.some(Boolean);
+      const x = game.pgst[t][i]; if (!x || (anyD && !D[i])) return;
+      const a = x.a || 0, sc = x.g * 3 + a * 2 + x.h * 0.35 + x.s * 0.15 + (won(t) ? 0.5 : 0);
+      const line = [x.g && plural(x.g, 'GOAL'), a && plural(a, 'ASSIST'), x.h && plural(x.h, 'HIT'), !x.g && !a && x.s && plural(x.s, 'SHOT')].filter(Boolean).join(' · ') || '—';
+      C.push({ p, T, t, sc, line });
+    });
+    const sa = game.shots[1 - t], ga = Math.min(game.score[1 - t], sa), sv = sa - ga;
+    C.push({ p: R.goalie, T, t, sc: sv * 0.3 - ga * 0.8 + (won(t) ? 1 : 0) + (ga === 0 && sa >= 5 ? 2.5 : 0),
+      line: plural(sv, 'SAVE') + (sa ? ' · ' + (sv / sa).toFixed(3).replace(/^0/, '') : '') + (ga === 0 && sa >= 5 ? ' · SHUTOUT' : '') });
+  }
+  C.sort((a, b) => b.sc - a.sc);
+  const names = ['1ST STAR', '2ND STAR', '3RD STAR'];
+  return `<div class="stars3">${C.slice(0, 3).map((c, i) => `<div class="star3 ${c.t === 0 ? 'me' : ''}">
+    <span class="sl">${'★'.repeat(3 - i)}<small>${names[i]}</small></span>${logoSVG(c.T, 30)}
+    <b>#${c.p.num} ${esc(c.p.first)} ${esc(c.p.last)}</b><small>${c.line}</small></div>`).join('')}</div>`;
+}
 function boxScore() {
   const T = game.defs;
   const row = t => `<tr><td style="text-align:left"><b style="color:${hex(lum(T[t].colors.jersey) > 200 || lum(T[t].colors.jersey) < 50 ? T[t].colors.trim : T[t].colors.jersey)}">■</b> ${T[t].city} ${T[t].name}</td><td>${game.score[t]}</td><td>${game.shots[t]}</td><td>${game.hits[t]}</td><td>${(game.fow || [0, 0])[t]}</td></tr>`;
@@ -3104,7 +3151,7 @@ function endGame() {
   showOverlay(`<p class="sub">FINAL${game.soWinner >= 0 ? ' (SHOOTOUT)' : game.overtime ? ' (OT)' : ''}</p>
     <h1 class="${win ? '' : 'lose'}">${win ? 'YOU<br>WIN!' : 'YOU<br>LOSE'}</h1>
     <p class="final">${W.city.toUpperCase()} ${W.name.toUpperCase()} WIN ${Math.max(h, a)}–${Math.min(h, a)}</p>
-    ${boxScore()}<p class="blink">PRESS ENTER / TAP TO PLAY AGAIN</p>
+    ${threeStars()}${boxScore()}<p class="blink">PRESS ENTER / TAP TO PLAY AGAIN</p>
     <button class="arrow wideb" data-tomenu="1">MAIN MENU</button>`);
 }
 function togglePause() {
@@ -3372,6 +3419,8 @@ function menuAct(a, d) {
     case 'slen': RHL.seasonLen = RHL.seasonLen === 6 ? 12 : 6; try { localStorage.setItem('rhl_slen', RHL.seasonLen); } catch (e) {} showSlots(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'slen'); markFocus(); break;
     case 'stats': showStats(); break;
     case 'stTab': case 'stTeam': case 'stPhase': case 'stSort': statsAct(a, d); break;
+    case 'sched': showSchedule(); break;
+    case 'schTab': RHL.sch = d.v; showSchedule(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'schTab' && b.dataset.v === d.v); markFocus(); break;
     case 'sdiff': RHL.diffIdx = (RHL.diffIdx + 1) % DIFF_NAMES.length; showSlots(); break;
     case 'create': case 'edit': openEditor(i); break;
     case 'del': if (RHL.confirmDel === i) { SLOTS[i] = null; saveSlots(); RHL.confirmDel = -1; } else RHL.confirmDel = i; showSlots(); break;
@@ -3823,7 +3872,9 @@ function seasonEndGame() {     // from endGame() when a season game finishes
   const L = t => ({ sk: game.pgst[t].map((st, i) => game.dressed[t][i] ? { ...st } : null), gk: { sa: game.shots[1 - t], ga: game.score[1 - t] } });
   const S = SLOTS[RHL.slot].season;
   const SK = SLOTS[RHL.slot].team.skaters; S.energy = game.energy[0].map((e, i) => game.dressed[0][i] ? overnight(e, SK[i]) : 1);   // overnight rest
-  showPostgame(finishUserGame(game.score[0], game.score[1], game.overtime, L(0), L(1)), false);
+  const stars = threeStars();
+  const res = finishUserGame(game.score[0], game.score[1], game.overtime, L(0), L(1)); res.stars = stars;
+  showPostgame(res, false);
 }
 function showPostgame(res, simmed) {
   const slot = SLOTS[RHL.slot], S = slot.season, O = teamByKey(slot, res.opp), T = slot.team;
@@ -3835,7 +3886,7 @@ function showPostgame(res, simmed) {
   showMenu('post', `<div class="mwrap"><p class="sub">${res.label} · ${simmed ? 'SIMULATED' : 'FINAL'}${res.ot ? ' (OT)' : ''}</p>
     <div class="vs">${logoSVG(T, 64)}<h1 class="${res.won ? '' : 'lose'}" style="font-size:clamp(40px,9vw,84px)">${res.ga} – ${res.gb}</h1>${logoSVG(O, 64)}</div>
     <p class="final">${res.won ? 'WIN' : res.ot ? 'OVERTIME LOSS' : 'LOSS'} vs ${esc(O.city)} ${esc(O.name)}</p>
-    <p class="final hotx">+${res.pts} UPGRADE POINTS</p>${extra}${S.phase === 'done' ? awardsHTML(slot) : ''}
+    ${res.stars || ''}<p class="final hotx">+${res.pts} UPGRADE POINTS</p>${extra}${S.phase === 'done' ? awardsHTML(slot) : ''}
     <div class="mrow"><button class="mbtn hot" data-act="hub" data-back="1">CONTINUE</button></div></div>`);
 }
 const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th');
@@ -3888,7 +3939,7 @@ function showHub(i) {
     <div class="lbl">${LG().id} STANDINGS</div>${table}<p class="foot">Top 4 make the playoffs · semifinals and final are best of 3.</p>
     <div class="lbl">YOUR TEAM</div>${mine}
     <div class="leaders"><div><span class="lbl">POINTS</span>${lead('pts')}</div><div><span class="lbl">GOALS</span>${lead('g')}</div><div><span class="lbl">BIG HITS</span>${lead('h')}</div><div><span class="lbl">SAVE %</span>${gk}</div></div>
-    <div class="mrow"><button class="mbtn hot" data-act="stats">LEAGUE STATS</button><button class="mbtn ${S.upg ? 'hot' : ''}" data-act="upg">UPGRADES (${S.upg} PTS)</button><button class="mbtn" data-act="edit" data-i="${i}">EDIT TEAM</button>
+    <div class="mrow"><button class="mbtn hot" data-act="stats">LEAGUE STATS</button><button class="mbtn" data-act="sched">SCHEDULE</button><button class="mbtn ${S.upg ? 'hot' : ''}" data-act="upg">UPGRADES (${S.upg} PTS)</button><button class="mbtn" data-act="edit" data-i="${i}">EDIT TEAM</button>
       <button class="mbtn" data-act="season" data-back="1">SAVE &amp; EXIT</button></div></div>`);
 }
 
@@ -3910,6 +3961,44 @@ function statRows(slot, goalie, phase) {
     else R.skaters.forEach((p, i) => { const x = get(k + ':' + i); rows.push({ k, T, p, x, gp: x.gp, g: x.g, a: x.a, pts: x.g + x.a, s: x.s, shp: x.s ? x.g / x.s : 0, h: x.h }); });
   }
   return rows;
+}
+// ---------- schedule & results ----------
+// regular-season matchups round by round, each matched to its result in the season log (in order, so repeat
+// matchups in a 12-game season line up with the right game)
+function scheduleRounds(S) {
+  const key = (a, b) => [a, b].sort().join('|'), byKey = {}, seen = {};
+  for (const l of (S.log || []).filter(l => l.phase === 'regular')) (byKey[key(l.a, l.b)] = byKey[key(l.a, l.b)] || []).push(l);
+  return S.rounds.map(rd => rd.map(m => { const k = key(m[0], m[1]), n = seen[k] = (seen[k] || 0) + 1; return { m, res: (byKey[k] || [])[n - 1] || null }; }));
+}
+const scoreFor = (l, k) => l.a === k ? [l.ga, l.gb] : [l.gb, l.ga];
+function showSchedule() {
+  const slot = SLOTS[RHL.slot], S = slot.season, view = RHL.sch || 'me', ng = nextGame(slot);
+  const RD = scheduleRounds(S), tc = k => { const X = teamByKey(slot, k); return `<span class="tcell">${logoSVG(X, 20)} ${esc(X.city)} ${esc(X.name)}</span>`; };
+  const tid = k => { const X = teamByKey(slot, k); return `<span class="tcell">${logoSVG(X, 18)} ${k === 'YOU' ? '<b>' + esc(X.id || 'YOU') + '</b>' : esc(X.id)}</span>`; };
+  const result = (l, k) => { const [f, a] = scoreFor(l, k), w = f > a; return `<b class="${w ? 'rw' : l.ot ? 'ro' : 'rl'}">${w ? 'W' : l.ot ? 'OTL' : 'L'} ${f}–${a}${l.ot ? ' OT' : ''}</b>`; };
+  let body;
+  if (view === 'me') {
+    let n = 0; const rows = [];
+    RD.forEach((rd, r) => { const g = rd.find(x => x.m.includes('YOU')); if (!g) return; n++;
+      const opp = g.m[0] === 'YOU' ? g.m[1] : g.m[0];
+      const status = g.res ? result(g.res, 'YOU') : S.phase === 'regular' && r === S.round ? '<b class="rn">NEXT</b>' : '<span class="rf">—</span>';
+      rows.push(`<tr class="${!g.res && S.phase === 'regular' && r === S.round ? 'me' : ''}"><td>${n}</td><td>${r % 2 === 0 ? 'HOME' : 'AWAY'}</td><td style="text-align:left">${tc(opp)}</td><td>${status}</td></tr>`); });
+    const po = (S.log || []).filter(l => l.phase === 'playoffs' && (l.a === 'YOU' || l.b === 'YOU'));
+    po.forEach((l, i) => rows.push(`<tr><td>P${i + 1}</td><td>PLAYOFFS</td><td style="text-align:left">${tc(l.a === 'YOU' ? l.b : l.a)}</td><td>${result(l, 'YOU')}</td></tr>`));
+    if (S.phase === 'playoffs' && ng) rows.push(`<tr class="me"><td>P${po.length + 1}</td><td>PLAYOFFS</td><td style="text-align:left">${tc(ng.opp)}</td><td><b class="rn">NEXT</b></td></tr>`);
+    body = `<table class="tbl sched"><tr><th>GM</th><th></th><th style="text-align:left">OPPONENT</th><th>RESULT</th></tr>${rows.join('')}</table>`;
+  } else {
+    const game1 = x => x.res ? `${tid(x.res.a)} <b class="sc">${x.res.ga}–${x.res.gb}${x.res.ot ? ' OT' : ''}</b> ${tid(x.res.b)}` : `${tid(x.m[0])} <span class="rf">vs</span> ${tid(x.m[1])}`;
+    const rows = RD.map((rd, r) => `<tr class="${rd.some(x => x.m.includes('YOU')) && !rd[0].res && S.phase === 'regular' && r === S.round ? 'me' : ''}"><td>${r + 1}</td><td style="text-align:left"><div class="rdg">${rd.map(x => `<span>${game1(x)}</span>`).join('')}</div></td></tr>`);
+    const po = (S.log || []).filter(l => l.phase === 'playoffs');
+    if (po.length) rows.push(`<tr><td>PO</td><td style="text-align:left"><div class="rdg">${po.map(l => `<span>${tid(l.a)} <b class="sc">${l.ga}–${l.gb}${l.ot ? ' OT' : ''}</b> ${tid(l.b)}</span>`).join('')}</div></td></tr>`);
+    body = `<table class="tbl sched"><tr><th>RD</th><th style="text-align:left">GAMES</th></tr>${rows.join('')}</table>`;
+  }
+  showMenu('sched', `<div class="mwrap wide"><h1 class="mt">SCHEDULE &amp; RESULTS</h1>
+    <div class="mrow"><button class="mbtn ${view === 'me' ? 'hot' : ''}" data-act="schTab" data-v="me">MY GAMES</button><button class="mbtn ${view === 'all' ? 'hot' : ''}" data-act="schTab" data-v="all">WHOLE LEAGUE</button></div>
+    <div class="tblwrap">${body}</div>
+    <p class="foot">${S.len || 6}-game regular season, then the top 4 play best-of-3 playoff series.</p>
+    <div class="mrow"><button class="mbtn" data-act="hub" data-back="1">BACK</button></div></div>`);
 }
 function showStats() {
   const slot = SLOTS[RHL.slot], S = slot.season, F = RHL.st, goalie = F.tab === 'gk', cols = goalie ? GK_COLS : SK_COLS;
@@ -4222,7 +4311,8 @@ function syncVisuals(dt) {
     aimMarker.position.set(atk * (CFG.GOAL_X - 0.05), 0.45, z); aimMarker.rotation.y = -atk * Math.PI / 2;
     aimMarker.scale.setScalar(0.9 + Math.sin(time * 14) * 0.1);
   }
-  for (const n of nets) n.light.material.color.setHex(game.goalSide === n.side && Math.sin(time * 18) > 0 ? 0xff2020 : 0x440000);
+  for (const n of nets) { const on = game.goalSide === n.side && Math.sin(time * 12) > 0;
+    n.light.material.color.setHex(on ? 0xff2020 : 0x440000); n.light.userData.glow.visible = on; }
 }
 const camPos = new THREE.Vector3(0, 17, 22), camLook = new THREE.Vector3(0, 0, 0);
 function updateCamera(dt) {
