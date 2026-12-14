@@ -117,9 +117,16 @@
   .tcell{display:inline-flex;align-items:center;gap:6px}
   .bracket{display:flex;flex-direction:column;gap:4px;width:100%;font-family:system-ui,sans-serif;font-size:13px;background:#0008;border-radius:8px;padding:8px}
   .bracket .fin{color:#ffd000}.bracket .ser{display:inline-block;min-width:34px;text-align:center;color:#fff}
-  .leaders{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;text-align:left}
+  .leaders{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;text-align:left}
   .leaders > div{background:#0008;border-radius:8px;padding:8px;font-family:system-ui,sans-serif;font-size:13px;display:flex;flex-direction:column;gap:4px}
   .leaders .me{color:#ffd000}.leaders > div > div{display:flex;align-items:center;gap:6px}
+  .tblwrap{width:100%;overflow-x:auto}
+  .tbl.stats td.sorted{color:#ffd000;font-weight:bold}
+  .sortb{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:2px 4px;letter-spacing:.5px}.sortb.on{color:#ffd000}
+  .awards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;text-align:left}
+  .award{background:#0009;border:2px solid #ffd00055;border-radius:10px;padding:8px;font-family:system-ui,sans-serif;font-size:13px;display:flex;flex-direction:column;gap:4px}
+  .award small{font-family:'Bungee',Impact,sans-serif;color:#ffd000;font-size:11px}.award span{color:#fffc}.award.me{border-color:#ffd000;background:#ffd00018}
+  @media (max-width:760px){.awards{grid-template-columns:1fr 1fr}}
   .upgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;text-align:left}
   .upl{background:#0009;border:2px solid #fff3;border-radius:10px;padding:10px}.upl small{display:block;color:#9ad3ff;font-size:10px}
   .upl .rate{grid-template-columns:40px 1fr 24px auto}
@@ -262,37 +269,38 @@ const CFG = {
   TURBO_TIRE: 0.02,                 // energy lost per second of turbo (players rest on the bench between periods/games)      // hit tiers: below SOLID = bump, above BIG = launch
 };
 // ---------------- TEAMS (all fictional) ----------------
-// stats are 1–10: spd = skating, sht = shot power/accuracy, chk = hitting (and staying on your feet), gol = goaltending
+// stats are 1–10: spd = skating, sht = shot power/accuracy, chk = hitting (and staying on your feet), pas = passing,
+// end = endurance (turbo tires them less, they recover more), gol = goaltending
 // style: 0 classic stripes · 1 shoulder yoke · 2 double bars · 3 two-tone sleeves
 const TEAMS = [
   { id: 'TBY', city: 'Thunder Bay', name: 'Sleeping Giants', style: 1,
     colors: { jersey: 0x1f6b3a, trim: 0xf2c300, pants: 0x0f2a18, helmet: 0xf2c300 },
-    stats: { spd: 6, sht: 6, chk: 7, gol: 9 },
+    stats: { spd: 6, sht: 6, chk: 7, pas: 7, end: 8, gol: 9 },
     blurb: 'Tough, smart, and a brick wall in goal.',
     skaters: [['Ville', 'Koskinen', 17, 'C'], ['Dougie', 'Bannon', 4, 'D'], ['Matti', 'Lahti', 91, 'W'], ['Reino', 'Saari', 8, 'W'], ['Cal', 'Gauthier', 5, 'D']], goalie: ['Jarkko', 'Heino', 31] },
   { id: 'IRB', city: 'Iron Range', name: 'Bruisers', style: 2,
     colors: { jersey: 0x1c1c1e, trim: 0xff7a00, pants: 0x111111, helmet: 0xff7a00 },
-    stats: { spd: 4, sht: 5, chk: 10, gol: 6 },
+    stats: { spd: 4, sht: 5, chk: 10, pas: 4, end: 7, gol: 6 },
     blurb: 'Slow skaters. Very large humans.',
     skaters: [['Moose', 'Kowalchuk', 44, 'D'], ['Tank', 'Mercer', 55, 'D'], ['Hal', 'Drobny', 8, 'W'], ['Rusty', 'Kovac', 3, 'D'], ['Bo', 'Lindgren', 21, 'C']], goalie: ['Stan', 'Pelletier', 35] },
   { id: 'NLT', city: 'Northern', name: 'Lights', style: 3,
     colors: { jersey: 0x5b2a86, trim: 0x2fd4c4, pants: 0x221033, helmet: 0xffffff },
-    stats: { spd: 10, sht: 7, chk: 3, gol: 5 },
+    stats: { spd: 10, sht: 7, chk: 3, pas: 8, end: 6, gol: 5 },
     blurb: 'Fastest team in the league. Hates contact.',
     skaters: [['Remi', 'Fontaine', 9, 'C'], ['Ozzy', 'Nakamura', 13, 'W'], ['Tyler', 'Quill', 22, 'W'], ['Jules', 'Arcand', 11, 'W'], ['Dev', 'Patel', 6, 'D']], goalie: ['Sasha', 'Volkov', 1] },
   { id: 'HBS', city: 'Harbour', name: 'Sharks', style: 0,
     colors: { jersey: 0x14325c, trim: 0xb8c4d0, pants: 0x0b1a30, helmet: 0xb8c4d0 },
-    stats: { spd: 7, sht: 10, chk: 5, gol: 5 },
+    stats: { spd: 7, sht: 10, chk: 5, pas: 7, end: 5, gol: 5 },
     blurb: 'Snipers. Will score from anywhere.',
     skaters: [['Gord', 'MacLeod', 19, 'C'], ['Luc', 'Thibault', 27, 'W'], ['Danny', 'Okafor', 88, 'W'], ['Finn', 'Walsh', 14, 'C'], ['Marco', 'Silva', 2, 'D']], goalie: ['Benny', 'Kwan', 30] },
   { id: 'PRP', city: 'Prairie', name: 'Harvesters', style: 2,
     colors: { jersey: 0xb3261e, trim: 0xf3e6c8, pants: 0x3a1410, helmet: 0xf3e6c8 },
-    stats: { spd: 5, sht: 6, chk: 8, gol: 7 },
+    stats: { spd: 5, sht: 6, chk: 8, pas: 5, end: 9, gol: 7 },
     blurb: 'Hard-working farm crew. Grinders.',
     skaters: [['Wade', 'Lindqvist', 24, 'C'], ['Curtis', 'Hamm', 6, 'D'], ['Jory', 'Sawchenko', 12, 'W'], ['Lyle', 'Hanson', 18, 'W'], ['Tate', 'Bergen', 5, 'D']], goalie: ['Big Ed', 'Dutka', 29] },
   { id: 'FBF', city: 'Frostbite', name: 'Foxes', style: 1,
     colors: { jersey: 0xeef1f5, trim: 0xd8402b, pants: 0x2a3a55, helmet: 0xd8402b },
-    stats: { spd: 8, sht: 8, chk: 4, gol: 4 },
+    stats: { spd: 8, sht: 8, chk: 4, pas: 9, end: 5, gol: 4 },
     blurb: 'Flashy offence. Leaky goaltending.',
     skaters: [['Kit', 'Sorensen', 7, 'C'], ['Rory', 'Banks', 16, 'W'], ['Felix', 'Ouellet', 71, 'D'], ['Sully', 'Grant', 10, 'W'], ['Mika', 'Holm', 23, 'C']], goalie: ['Noel', 'Frost', 33] },
 ];
@@ -404,6 +412,22 @@ const sun = new THREE.DirectionalLight(0xffffff, 0.65);
 sun.position.set(8, 30, 14); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 24, bottom: -24, near: 1, far: 90 });
 scene.add(sun);
+
+// ---- graphics quality: HIGH (sharp, shadows) or LOW (faster: Chromebooks / older laptops). Saved; weak devices start on LOW ----
+const GFX = { mode: 'HIGH' };
+try { const v = localStorage.getItem('rhl_gfx'); GFX.mode = v === 'LOW' || v === 'HIGH' ? v
+  : ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)) ? 'LOW' : 'HIGH'; } catch (e) {}
+const gfxRatio = () => GFX.mode === 'HIGH' ? Math.min(2, window.devicePixelRatio || 1) : 0.8;
+function applyGraphics() {
+  const hi = GFX.mode === 'HIGH';
+  renderer.setPixelRatio(gfxRatio()); renderer.setSize(innerWidth, innerHeight);
+  if (renderer.shadowMap.enabled !== hi) {
+    renderer.shadowMap.enabled = hi; sun.castShadow = hi;
+    scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+  }
+  try { if (PV.r) { PV.r.setPixelRatio(gfxRatio()); pvResize(); } } catch (e) {}   // editor preview (not created yet at start-up)
+}
+applyGraphics();
 
 function roundedRectShape(hx, hz, r) {
   const s = new THREE.Shape(), P = Math.PI;
@@ -573,7 +597,7 @@ class Skater {
       stun: 0, flying: 0, checkT: 0, checkCD: 0, pickupCD: 0,
       charge: 0, charging: false, streak: 0, fire: 0,
       shootDelay: null, laneBias: 0, laneZ: [0, -6, 6][idx], tumbleSign: 1, anim: Math.random() * 10,
-      spdMul: 1, shtBonus: 0, chkMul: 1, chkRes: 1, aimNoise: 0.5, first: '', last: '', num: 0, pos: '', gst: { g: 0, s: 0, h: 0 },
+      spdMul: 1, shtBonus: 0, chkMul: 1, chkRes: 1, aimNoise: 0.5, first: '', last: '', num: 0, pos: '', gst: { g: 0, a: 0, s: 0, h: 0 },
     });
     this.mesh = makeSkaterMesh(TEAM_COLORS[team].jersey, TEAM_COLORS[team].helmet);
     scene.add(this.mesh);
@@ -2140,7 +2164,7 @@ function stepSkater(s, mx, mz, dt) {
     // energy: turbo burns it, easy skating recovers it; tired = slower with a slower turbo refill
     const E = game.energy ? game.energy[s.team] : null, e = E && s.ri != null ? E[s.ri] : 1;
     if (E && s.ri != null && game.state === 'play') {
-      E[s.ri] = clamp(e + (useTurbo ? -CFG.TURBO_TIRE : mag > 0.5 ? -0.0015 : 0.012) * dt, 0.05, 1);
+      E[s.ri] = clamp(e + (useTurbo ? -CFG.TURBO_TIRE * (s.tireMul || 1) : mag > 0.5 ? -0.0015 * (s.tireMul || 1) : 0.012 * (s.recMul || 1)) * dt, 0.05, 1);
     }
     s.turbo = useTurbo ? Math.max(0, s.turbo - dt * 0.42) : Math.min(1, s.turbo + dt * 0.15 * (0.4 + 0.6 * e));
     s.turboOn = useTurbo;
@@ -2273,6 +2297,9 @@ function gainPuck(s) {
   puck.shotT = null;
   const fromPass = puck.passTo === s && puck.passT < 1.6;
   puck.passTo = null; puck.oneTimer = false;
+  const ch = puck.chain || (puck.chain = []);                  // who has had the puck, for assists (cleared when the other team gets it)
+  if (ch.length && ch[ch.length - 1].team !== s.team) ch.length = 0;
+  if (ch[ch.length - 1] !== s) ch.push(s);
   puck.owner = s; puck.lastTouch = s; s.shootDelay = null; s.laneBias = rand(-3, 3); s.charging = false;
   if (s.team === 0 && game.state !== 'title') game.human = s;
   // ONE-TIMER: shoot straight off the pass (you: hold SPACE as the pass arrives)
@@ -2337,8 +2364,9 @@ function bestPassTarget(s, mv) {
 function pass(s, mv, forced) {
   if (puck.owner !== s || game.state === 'shootout') return;
   const m = forced || bestPassTarget(s, mv); if (!m) return;
-  const d = dist(m, puck), speed = clamp(13 + d * 0.6, 14, 24), t = d / speed;
-  const tx = m.x + m.vx * t + Math.cos(m.facing) * 0.6, tz = m.z + m.vz * t + Math.sin(m.facing) * 0.6;
+  const pr = s.pas || 6, d = dist(m, puck), speed = clamp(13 + d * 0.6, 14, 24) * (1 + (pr - 6) * 0.035), t = d / speed;
+  const miss = Math.max(0, 7.5 - pr) * 0.16 * Math.min(1, d / 8);           // Passing below ~7 sprays the pass a little
+  const tx = m.x + m.vx * t + Math.cos(m.facing) * 0.6 + rand(-miss, miss), tz = m.z + m.vz * t + Math.sin(m.facing) * 0.6 + rand(-miss, miss);
   const dx = tx - puck.x, dz = tz - puck.z, l = Math.hypot(dx, dz) || 1;
   puck.owner = null; puck.vx = dx / l * speed; puck.vz = dz / l * speed; puck.lastTouch = s;
   puck.passTo = m; puck.passT = 0; puck.oneTimer = false; puck.y = 0; puck.vy = 0; puck.shotT = null;
@@ -2400,7 +2428,7 @@ function goalieSave(g) {
 function goalieClear(g) {
   let best = null, bd = 1e9;
   for (const s of teams[g.team]) { if (s.stun > 0) continue; const d = dist(s, g); if (d < bd) { bd = d; best = s; } }
-  puck.owner = null; g.hold = 0; puck.lastTouch = null; puck.y = 0; puck.vy = 0;
+  puck.owner = null; g.hold = 0; puck.lastTouch = null; puck.y = 0; puck.vy = 0; puck.chain = [];   // a goalie covering it ends the play
   if (best) { const dx = best.x - puck.x, dz = best.z - puck.z, l = Math.hypot(dx, dz) || 1; puck.vx = dx / l * 18; puck.vz = dz / l * 18; }
   else { puck.vx = -g.side * 14; puck.vz = rand(-6, 6); }
 }
@@ -2778,7 +2806,9 @@ try { const sv = JSON.parse(localStorage.getItem('rhl_quick') || 'null'); if (sv
 function saveSel() { try { localStorage.setItem('rhl_quick', JSON.stringify({ teamIdx: game.teamIdx, diffIdx: game.diffIdx })); } catch (e) {} }
 
 // ---- rosters: every player has their own ratings + look ----
-const POS_OFF = { C: { spd: 0, sht: 1, chk: -1 }, W: { spd: 1, sht: 0, chk: -1 }, D: { spd: -1, sht: -1, chk: 2 } };
+const POS_OFF = { C: { spd: 0, sht: 1, chk: -1, pas: 1, end: 0 }, W: { spd: 1, sht: 0, chk: -1, pas: 0, end: 0 }, D: { spd: -1, sht: -1, chk: 2, pas: -1, end: 1 } };
+const SK_KEYS = ['spd', 'sht', 'chk', 'pas', 'end'];
+const rv = (p, k) => p.r[k] == null ? 6 : p.r[k];                       // rating (older data without the newer ratings counts as 6)
 const clampR = v => Math.max(1, Math.min(10, v));
 const GOALIE_STICK = { shaft: 0x1c1c1c, graphic: 0xdddddd, tape: 0xf4f4f4 };
 function roster(T) {
@@ -2787,8 +2817,8 @@ function roster(T) {
     const ti = (T.ti || 0) + (T.gender === 'F' ? 50 : 0);     // women's clubs get their own looks
     T._roster = {
       skaters: T.skaters.map(([first, last, num, pos], i) => {
-        const r = { spd: clampR(T.stats.spd + POS_OFF[pos].spd), sht: clampR(T.stats.sht + POS_OFF[pos].sht), chk: clampR(T.stats.chk + POS_OFF[pos].chk) };
-        if (i >= 3) { const k = ['spd', 'sht', 'chk'].sort((a, b) => r[b] - r[a])[0]; r[k] = clampR(r[k] - 1); }   // depth players
+        const r = Object.fromEntries(SK_KEYS.map(k => [k, clampR(T.stats[k] + POS_OFF[pos][k])]));
+        if (i >= 3) { const k = SK_KEYS.slice().sort((a, b) => r[b] - r[a])[0]; r[k] = clampR(r[k] - 1); }   // depth players
         const rigLook = makeLook(ti * 10 + i + 3, false);
         if (T.gender === 'F') rigLook.beard = Math.abs(Math.sin(ti * 7.1 + i * 3.3)) < 0.6;   // long hair under the helmet
         return { first, last, num, pos, r, rigLook };
@@ -2816,7 +2846,7 @@ function rigLookOf(p, goalie) {
 function teamStats(T) {
   if (!T.custom) return T.stats;
   const sk = T.skaters.slice().sort((a, b) => rSum(b) - rSum(a)).slice(0, 3), avg = k => Math.round(sk.reduce((a, p) => a + p.r[k], 0) / sk.length * 10) / 10;   // top 3
-  return { spd: avg('spd'), sht: avg('sht'), chk: avg('chk'), gol: T.goalie.r.gol };
+  return { spd: avg('spd'), sht: avg('sht'), chk: avg('chk'), pas: avg('pas'), end: avg('end'), gol: T.goalie.r.gol };
 }
 // which way each team shoots: team 0 attacks +x in periods 1 & 3, teams swap ends every period
 const atkDir = team => (team === 0 ? 1 : -1) * game.flip;
@@ -2829,12 +2859,13 @@ function autoLineup(t, energy) {
 }
 function freshGameState() {
   game.energy = [0, 1].map(t => roster(game.defs[t]).skaters.map(() => 1));
-  game.pgst = [0, 1].map(t => roster(game.defs[t]).skaters.map(() => ({ g: 0, s: 0, h: 0 })));
+  game.pgst = [0, 1].map(t => roster(game.defs[t]).skaters.map(() => ({ g: 0, a: 0, s: 0, h: 0 })));
   game.dressed = [0, 1].map(t => roster(game.defs[t]).skaters.map(() => false));
   game.lineup = [autoLineup(0, game.energy[0]), autoLineup(1, game.energy[1])];
 }
 function restBetweenPeriods() {
-  for (let t = 0; t < 2; t++) game.energy[t] = game.energy[t].map((e, i) => Math.min(1, e + (game.lineup[t].includes(i) ? 0.15 : 0.6)));
+  for (let t = 0; t < 2; t++) { const R = roster(game.defs[t]).skaters;
+    game.energy[t] = game.energy[t].map((e, i) => Math.min(1, e + (game.lineup[t].includes(i) ? 0.2 * (1 + (rv(R[i], 'end') - 6) * 0.08) : 0.6))); }
 }
 function applyTeams() {
   const D = game.diff = DIFFS[DIFF_NAMES[game.diffIdx]];
@@ -2848,6 +2879,7 @@ function applyTeams() {
         spdMul: (1 + (r.spd - 6) * 0.02) * (t === 1 ? D.cpuSpd : 1),     // narrow range so slow teams stay playable
         shtBonus: (r.sht - 6) * 1.2,
         chkMul: 1 + (r.chk - 6) * 0.07, chkRes: 1 + (r.chk - 6) * 0.04,
+        pas: rv(p, 'pas'), tireMul: clamp(1 - (rv(p, 'end') - 6) * 0.08, 0.6, 1.4), recMul: 1 + (rv(p, 'end') - 6) * 0.08,   // passing · endurance
         aimNoise: (t === 1 ? D.aim : 0.5) * (1.4 - r.sht * 0.06) });
       s.mesh.userData.jersey.color.setHex(kit.jersey); s.mesh.userData.helm.color.setHex(kit.helmet);
       if (s.rig) { s.rig.setColors(kit, T.style); s.rig.setLook(rigLookOf(p, false)); }
@@ -2868,7 +2900,7 @@ function resetPositions() {
     Object.assign(s, { x: FO[i][0] * m, z: FO[i][1], vx: 0, vz: 0, facing: m > 0 ? 0 : Math.PI, stun: 0, flying: 0, checkT: 0, charging: false, charge: 0, shootDelay: null, turboOn: false, turboHeld: false, swingT: 0 });
   }
   for (const g of goalies) { g.side = -atkDir(g.team); Object.assign(g, { z: 0, trackZ: 0, hold: 0, rolled: false, passThrough: false, x: g.side * (CFG.GOAL_X - 0.8) }); g.trackX = g.x; g.face = [-g.side, 0]; }
-  Object.assign(puck, { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, owner: null, lastTouch: null, fireTrail: 0, passTo: null });
+  Object.assign(puck, { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, owner: null, lastTouch: null, fireTrail: 0, passTo: null, chain: [] });
   game.goalSide = 0; if (typeof clearReplay === 'function') clearReplay();
 }
 function resetFaceoff(attract) {
@@ -3012,7 +3044,11 @@ function goalScored(team, side) {
   setState('goal'); game.scorer = scorer;
   rumble(team === 0 ? 0.5 : 0.25, 0.8, team === 0 ? 600 : 250);
   sfx.horn(); showMsg(fiveHole ? 'FIVE HOLE!' : puck.oneTimer ? 'ONE-TIMER!' : 'GOAL!', 'goal', 2.2);
-  if (scorer) { showNameBar(scorer, 'GOAL', 3); scorer.gst.g++; }
+  const assists = [];                                       // up to two teammates who touched it before the scorer
+  if (scorer) for (let i = (puck.chain || []).length - 1; i >= 0 && assists.length < 2; i--) { const c = puck.chain[i]; if (c.team !== team) break; if (c !== scorer && !assists.includes(c)) assists.push(c); }
+  game.assists = assists;
+  game.goalTag = assists.length ? 'GOAL · ASST ' + assists.map(a => a.last.toUpperCase()).join(', ') : 'GOAL · UNASSISTED';
+  if (scorer) { scorer.gst.g++; for (const a of assists) if (a.gst) a.gst.a = (a.gst.a || 0) + 1; showNameBar(scorer, game.goalTag, 3); }
   game.shake = Math.max(game.shake, 0.5);
   if (scorer) addStreak(scorer);
   for (const s of teams[1 - team]) { s.fire = 0; s.streak = 0; }
@@ -3109,7 +3145,7 @@ overlay.addEventListener('pointerdown', e => {
 // ---------------- TEAM SELECT ----------------
 function teamCard(T) {
   const st = teamStats(T);
-  const bars = [['SPD', 'spd'], ['SHT', 'sht'], ['CHK', 'chk'], ['GOL', 'gol']]
+  const bars = [['SPD', 'spd'], ['SHT', 'sht'], ['CHK', 'chk'], ['PAS', 'pas'], ['END', 'end'], ['GOL', 'gol']]
     .map(([l, k]) => `<span>${l}</span><span class="bar"><i style="width:${st[k] * 10}%"></i></span>`).join('');
   return `<div class="card">${logoSVG(T, 54)}
     <div class="tname"><b>${T.city.toUpperCase()}<br>${T.name.toUpperCase()}</b><small>${T.blurb}</small></div>
@@ -3176,7 +3212,8 @@ function updateNameBar(dt) {
 function showTitle() { showMainMenu(); }
 
 // ================= RHL: MENUS · CREATE-A-TEAM · SEASON · SAVE SLOTS =================
-const RHL = { slot: -1, ed: null, diffIdx: 1, confirmDel: -1, focus: 0 };
+const RHL = { slot: -1, ed: null, diffIdx: 1, seasonLen: 6, confirmDel: -1, focus: 0, st: { tab: 'sk', team: 'ALL', phase: 'reg', sort: 'pts' } };
+try { if (localStorage.getItem('rhl_slen') === '12') RHL.seasonLen = 12; } catch (e) {}
 const HIT_LABEL = { FULL: 'FULL (BIG HITS)', LIGHT: 'LIGHT (NO KNOCKDOWNS)', OFF: 'OFF (POKE CHECKS)' };
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -3232,9 +3269,9 @@ function setLeague(lg) {
   syncRigGender();
 }
 function quickList() { return leagueTeams().concat(SLOTS.filter(Boolean).map(s => s.team)); }
-const SKATER_BUDGET = 20, R_MIN = 3;
+const SKATER_BUDGET = 33, R_MIN = 3;          // five ratings (speed, shooting, checking, passing, endurance)
 const skBudget = p => SKATER_BUDGET + (p.upg || 0);
-const rSum = p => p.r.spd + p.r.sht + p.r.chk;
+const rSum = p => SK_KEYS.reduce((a, k) => a + rv(p, k), 0);
 SLOTS.forEach(sl => { if (sl) { try { sanitizeTeam(sl.team); } catch (e) { console.warn('save check failed', e); } } });   // upgrade older 3-skater saves (never deletes a save)
 
 function makeTeam() {
@@ -3242,11 +3279,11 @@ function makeTeam() {
   return { custom: true, id: 'MYT', city: 'My Town', name: 'Rec Stars', style: 0, blurb: 'Your team.',
     colors: { jersey: 0x1e5bd8, trim: 0xffffff, pants: 0x0b1a30, helmet: 0xffffff },
     logo: { shape: 'circle', letter: 'R' },
-    skaters: [sk('Alex', 'Hart', 9, 'C', { spd: 7, sht: 7, chk: 6 }, { skin: 0, beard: false, beardColor: 0, stick: 0 }),
-              sk('Jamie', 'Reid', 19, 'W', { spd: 8, sht: 7, chk: 5 }, { skin: 2, beard: true, beardColor: 1, stick: 2 }),
-              sk('Sam', 'Boyd', 2, 'D', { spd: 6, sht: 5, chk: 9 }, { skin: 3, beard: true, beardColor: 2, stick: 1 }),
-              sk('Taylor', 'Moss', 15, 'W', { spd: 7, sht: 6, chk: 7 }, { skin: 1, beard: false, beardColor: 4, stick: 3 }),
-              sk('Riley', 'Dunn', 4, 'D', { spd: 6, sht: 6, chk: 8 }, { skin: 4, beard: true, beardColor: 0, stick: 0 })],
+    skaters: [sk('Alex', 'Hart', 9, 'C', { spd: 7, sht: 7, chk: 6, pas: 7, end: 6 }, { skin: 0, beard: false, beardColor: 0, stick: 0 }),
+              sk('Jamie', 'Reid', 19, 'W', { spd: 8, sht: 7, chk: 5, pas: 6, end: 7 }, { skin: 2, beard: true, beardColor: 1, stick: 2 }),
+              sk('Sam', 'Boyd', 2, 'D', { spd: 6, sht: 5, chk: 9, pas: 5, end: 8 }, { skin: 3, beard: true, beardColor: 2, stick: 1 }),
+              sk('Taylor', 'Moss', 15, 'W', { spd: 7, sht: 6, chk: 7, pas: 7, end: 6 }, { skin: 1, beard: false, beardColor: 4, stick: 3 }),
+              sk('Riley', 'Dunn', 4, 'D', { spd: 6, sht: 6, chk: 8, pas: 6, end: 7 }, { skin: 4, beard: true, beardColor: 0, stick: 0 })],
     goalie: { first: 'Chris', last: 'Lund', num: 30, pos: 'G', r: { gol: 6 }, upg: 0, look: { skin: 1, beard: false, beardColor: 0, stick: 0 } } };
 }
 // check + repair a team that came from a save code or old save
@@ -3266,8 +3303,9 @@ function sanitizeTeam(T) {
   for (const p of T.skaters) {
     p.first = cleanName(p.first) || 'Rec'; p.last = cleanName(p.last) || 'Player'; p.num = num(p.num); p.pos = POS_OFF[p.pos] ? p.pos : 'W';
     p.upg = Math.max(0, Math.min(30, p.upg | 0)); p.look = fixLook(p.look);
-    p.r = { spd: clampR(p.r && p.r.spd | 0 || 6), sht: clampR(p.r && p.r.sht | 0 || 6), chk: clampR(p.r && p.r.chk | 0 || 6) };
-    while (rSum(p) > skBudget(p)) { const k = ['spd', 'sht', 'chk'].sort((a, b) => p.r[b] - p.r[a])[0]; p.r[k]--; }
+    const old = p.r || {}, fresh = old.pas == null && old.end == null;           // saves from before Passing/Endurance: those 13 new points go in as 7 + 6
+    p.r = { spd: clampR(old.spd | 0 || 6), sht: clampR(old.sht | 0 || 6), chk: clampR(old.chk | 0 || 6), pas: clampR(fresh ? 7 : old.pas | 0 || 6), end: clampR(fresh ? 6 : old.end | 0 || 6) };
+    while (rSum(p) > skBudget(p)) { const k = SK_KEYS.slice().sort((a, b) => p.r[b] - p.r[a])[0]; p.r[k]--; }
   }
   const G = T.goalie; G.first = cleanName(G.first) || 'Rec'; G.last = cleanName(G.last) || 'Goalie'; G.num = num(G.num); G.pos = 'G';
   G.upg = Math.max(0, Math.min(4, G.upg | 0)); G.r = { gol: Math.min(10, 6 + G.upg) }; G.look = fixLook(G.look);
@@ -3311,9 +3349,13 @@ function menuAct(a, d) {
     case 'main': showMainMenu(); break;
     case 'league': setLeague(d.v); showMainMenu(); RHL.focus = d.v === 'RWHL' ? 1 : 0; markFocus(); break;
     case 'hits': { const o = ['FULL', 'LIGHT', 'OFF']; game.hitMode = o[(o.indexOf(game.hitMode) + 1) % 3]; try { localStorage.setItem('rhl_hits', game.hitMode); } catch (e) {} showMainMenu(); RHL.focus = 4; markFocus(); break; }
+    case 'gfx': GFX.mode = GFX.mode === 'HIGH' ? 'LOW' : 'HIGH'; try { localStorage.setItem('rhl_gfx', GFX.mode); } catch (e) {} applyGraphics(); showMainMenu(); RHL.focus = 6; markFocus(); break;
     case 'replays': game.replays = game.replays === 'ON' ? 'OFF' : 'ON'; try { localStorage.setItem('rhl_replays', game.replays); } catch (e) {} showMainMenu(); RHL.focus = 5; markFocus(); break;
     case 'quick': showSelect(); break;
     case 'season': RHL.confirmDel = -1; showSlots(); break;
+    case 'slen': RHL.seasonLen = RHL.seasonLen === 6 ? 12 : 6; try { localStorage.setItem('rhl_slen', RHL.seasonLen); } catch (e) {} showSlots(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'slen'); markFocus(); break;
+    case 'stats': showStats(); break;
+    case 'stTab': case 'stTeam': case 'stPhase': case 'stSort': statsAct(a, d); break;
     case 'sdiff': RHL.diffIdx = (RHL.diffIdx + 1) % DIFF_NAMES.length; showSlots(); break;
     case 'create': case 'edit': openEditor(i); break;
     case 'del': if (RHL.confirmDel === i) { SLOTS[i] = null; saveSlots(); RHL.confirmDel = -1; } else RHL.confirmDel = i; showSlots(); break;
@@ -3342,7 +3384,7 @@ function showLineup(ctx) {
   const T = game.defs[0], O = game.defs[1], R = roster(T).skaters, L = game.lineup[0], E = game.energy[0];
   const rows = R.map((p, i) => { const on = L.includes(i), e = E[i];
     return `<button class="lu ${on ? 'on' : ''}" data-act="luTog" data-i="${i}"><b class="lun">#${p.num}</b>
-      <span class="lnm">${esc(p.first)} ${esc(p.last)}<small>${POS_NAMES[p.pos]} · SPD ${p.r.spd} · SHT ${p.r.sht} · CHK ${p.r.chk}</small></span>
+      <span class="lnm">${esc(p.first)} ${esc(p.last)}<small>${POS_NAMES[p.pos]} · SPD ${p.r.spd} · SHT ${p.r.sht} · CHK ${p.r.chk} · PAS ${rv(p, 'pas')} · END ${rv(p, 'end')}</small></span>
       <span class="en" title="energy"><i style="width:${Math.round(e * 100)}%;background:${enCol(e)}"></i></span><b class="lin">${on ? 'IN' : 'BENCH'}</b></button>`; }).join('');
   const head = ctx === 'intermission' ? intermissionHeader()
     : `<p class="sub">${game.mode === 'season' ? esc(RHL.nextLabel || 'SEASON GAME') : 'QUICK GAME'}</p>
@@ -3379,7 +3421,8 @@ function showMainMenu() {
       <button class="mbtn ${L.id === 'RWHL' ? 'hot' : ''}" data-act="league" data-v="RWHL">RWHL · WOMEN'S</button></div>
     <div class="mlist"><button class="mbtn big" data-act="season">SEASON MODE</button><button class="mbtn big" data-act="quick">QUICK GAME</button>
       <button class="mbtn" data-act="hits">HITTING: ${HIT_LABEL[game.hitMode]}</button>
-      <button class="mbtn" data-act="replays">GOAL REPLAYS: ${game.replays}</button></div>
+      <button class="mbtn" data-act="replays">GOAL REPLAYS: ${game.replays}</button>
+      <button class="mbtn" data-act="gfx">GRAPHICS: ${GFX.mode === 'HIGH' ? 'HIGH (SHARP + SHADOWS)' : 'LOW (FASTER)'}</button></div>
     <table class="controls">
       <tr><th>KEYBOARD</th><th>CONTROLLER</th><th></th></tr>
       <tr><td>WASD / ARROWS</td><td>LEFT STICK / D-PAD</td><td>Skate</td></tr>
@@ -3417,9 +3460,10 @@ function showSlots() {
       <button class="mbtn ${RHL.confirmDel === i ? 'warn' : ''}" data-act="del" data-i="${i}">${RHL.confirmDel === i ? 'CONFIRM DELETE' : 'DELETE'}</button></div></div>`;
   }).join('');
   showMenu('slots', `<div class="mwrap wide"><h1 class="mt">SEASON MODE</h1>
-    <p class="foot">Create a team, then play a 6-game ${LG().id} season against every club. Top 4 make the best-of-3 playoffs for the Rec Cup.</p>
+    <p class="foot">Create a team, then play a ${RHL.seasonLen}-game ${LG().id} season against every club${RHL.seasonLen === 12 ? ' (twice: home and away)' : ''}. Top 4 make the best-of-3 playoffs for the Rec Cup.</p>
     ${cards}
     <div class="mrow"><button class="mbtn" data-act="sdiff">NEW SEASON DIFFICULTY: ${DIFF_NAMES[RHL.diffIdx]}</button>
+      <button class="mbtn" data-act="slen">SEASON LENGTH: ${RHL.seasonLen} GAMES</button>
       <button class="mbtn" data-act="import">LOAD SAVE CODE</button><button class="mbtn" data-act="main" data-back="1">BACK</button></div>
     <p class="foot">Saves live in this browser. Use SAVE CODE to move a team to another computer.</p></div>`);
 }
@@ -3497,7 +3541,7 @@ function renderEd() {
       ${goalie ? `<div class="lbl">GOALTENDING</div><div class="rate"><span>GOL</span><span class="bar"><i style="width:${p.r.gol * 10}%"></i></span><b>${p.r.gol}</b></div>
         <p class="foot">Goalies improve with upgrade points earned during the season.</p>`
       : `<div class="lbl">RATINGS · <span class="${rSum(p) < skBudget(p) ? 'hotx' : ''}">${skBudget(p) - rSum(p)} POINTS LEFT</span></div>
-        ${[['spd', 'SPEED'], ['sht', 'SHOOTING'], ['chk', 'CHECKING']].map(([k, n]) => `<div class="rate"><span>${n}</span><button class="pm" data-act="edR" data-k="${k}" data-v="-1">−</button>
+        ${[['spd', 'SPEED'], ['sht', 'SHOOTING'], ['chk', 'CHECKING'], ['pas', 'PASSING'], ['end', 'ENDURANCE']].map(([k, n]) => `<div class="rate"><span>${n}</span><button class="pm" data-act="edR" data-k="${k}" data-v="-1">−</button>
           <span class="bar"><i style="width:${p.r[k] * 10}%"></i></span><b>${p.r[k]}</b><button class="pm" data-act="edR" data-k="${k}" data-v="1">+</button></div>`).join('')}
         <p class="foot">Spread ${skBudget(p)} points (3–10 each). Upgrades earned in a season add more.</p>`}`;
   }
@@ -3550,7 +3594,7 @@ function initPreview() {
   if (!RIG.ready) { $('pvNote').textContent = RIG.failed ? '3D preview works when the game runs from a web server (e.g. GitHub Pages).' : 'Loading 3D players…'; return; }
   if (!PV.r) {
     PV.r = new THREE.WebGLRenderer({ canvas: PV.canvas, antialias: true, alpha: true });
-    PV.r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    PV.r.setPixelRatio(gfxRatio());
     PV.scene = new THREE.Scene();
     PV.scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 0.85));
     const dl = new THREE.DirectionalLight(0xffffff, 0.7); dl.position.set(3, 6, 5); PV.scene.add(dl);
@@ -3596,9 +3640,10 @@ function newSeason(i) {
   const others = leagueTeams().map(T => T.id).sort(() => Math.random() - 0.5);
   const keys = ['YOU', ...others], arr = [...keys, 'BYE'], all = [];
   for (let r = 0; r < arr.length - 1; r++) { all.push([0, 1, 2, 3].map(i => [arr[i], arr[arr.length - 1 - i]])); arr.splice(1, 0, arr.pop()); }
-  const rounds = all.map(rd => rd.filter(m => !m.includes('BYE')));
+  let rounds = all.map(rd => rd.filter(m => !m.includes('BYE')));
+  if (RHL.seasonLen === 12) rounds = rounds.concat(rounds.map(rd => rd.map(m => [m[1], m[0]])));   // 12 games: everyone twice, home and away
   rounds.sort((x, y) => (x.some(m => m.includes('YOU')) ? 0 : 1) - (y.some(m => m.includes('YOU')) ? 0 : 1));
-  slot.season = { diffIdx: RHL.diffIdx, keys, rounds, round: 0, phase: 'regular',
+  slot.season = { diffIdx: RHL.diffIdx, len: RHL.seasonLen, keys, rounds, round: 0, phase: 'regular',
     table: Object.fromEntries(keys.map(k => [k, { gp: 0, w: 0, l: 0, otl: 0, pts: 0, gf: 0, ga: 0 }])),
     pstats: {}, gstats: {}, log: [], upg: 0, playoffs: null, champ: null, finish: null, energy: slot.team.skaters.map(() => 1) };
   saveSlots(); showHub(i);
@@ -3642,7 +3687,7 @@ function nextGame(slot) {
 }
 const poisson = l => { let k = 0, p = 1; const L = Math.exp(-l); do { k++; p *= Math.random(); } while (p > L); return k - 1; };
 function simScore(A, B, playoff) {
-  const a = teamStats(A), b = teamStats(B), off = s => s.spd * 0.4 + s.sht * 0.6, def = s => s.gol * 0.65 + s.chk * 0.35;
+  const a = teamStats(A), b = teamStats(B), off = s => s.spd * 0.35 + s.sht * 0.5 + (s.pas == null ? 6 : s.pas) * 0.15, def = s => s.gol * 0.65 + s.chk * 0.35;
   const la = 3 * Math.pow(off(a) / def(b), 1.1), lb = 3 * Math.pow(off(b) / def(a), 1.1);
   let ga = poisson(la), gb = poisson(lb), ot = false;
   if (ga === gb) { ot = true; if (Math.random() < la / (la + lb)) ga++; else gb++; }
@@ -3651,17 +3696,26 @@ function simScore(A, B, playoff) {
 // made-up but believable stat lines for a simulated game
 function simLines(T, goals, oppGoals, dressed) {
   const R = roster(T), all = R.skaters, idx = dressed || all.map((p, i) => i), sk = idx.map(i => all[i]), pick = w => { let t = Math.random() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) { t -= w[i]; if (t <= 0) return i; } return 0; };
-  const lines = sk.map(() => ({ g: 0, s: 0, h: 0 }));
-  for (let k = 0; k < goals; k++) lines[pick(sk.map(p => p.r.sht + 2))].g++;
-  const shots = goals + poisson(7); for (let k = 0; k < shots - goals; k++) lines[pick(sk.map(p => p.r.sht + p.r.spd))].s++;
+  const lines = sk.map(() => ({ g: 0, a: 0, s: 0, h: 0 }));
+  for (let k = 0; k < goals; k++) {
+    const sc = pick(sk.map(p => p.r.sht + 2)); lines[sc].g++;
+    const used = [sc];
+    for (const chance of [0.85, 0.55]) if (Math.random() < chance && used.length < sk.length) {      // first and second assists
+      const j = pick(sk.map((p, i) => used.includes(i) ? 0 : rv(p, 'pas') * 2 + p.r.spd)); if (used.includes(j)) break; lines[j].a++; used.push(j); }   // good passers pick up more assists
+  }
+  const shots = goals + poisson(12); for (let k = 0; k < shots - goals; k++) lines[pick(sk.map(p => p.r.sht + p.r.spd))].s++;
   lines.forEach(l => l.s += l.g);
   const hits = poisson(2.5); for (let k = 0; k < hits; k++) lines[pick(sk.map(p => p.r.chk * p.r.chk))].h++;
   const full = all.map(() => null); idx.forEach((ri, j) => full[ri] = lines[j]);     // benched players: no line
-  return { sk: full, gk: { sa: oppGoals + poisson(8), ga: oppGoals } };
+  return { sk: full, gk: { sa: oppGoals + poisson(12), ga: oppGoals } };
 }
-function addLines(S, key, L) {
-  L.sk.forEach((l, i) => { if (!l) return; const k = key + ':' + i, P = S.pstats[k] || (S.pstats[k] = { g: 0, s: 0, h: 0, gp: 0 }); P.g += l.g; P.s += l.s; P.h += l.h; P.gp++; });
-  const G = S.gstats[key] || (S.gstats[key] = { sa: 0, ga: 0, gp: 0 }); G.sa += Math.max(L.gk.sa, L.gk.ga); G.ga += L.gk.ga; G.gp++;
+// stat lines go into the regular-season or playoff books (pstats / gstats, pstatsP / gstatsP)
+function addLines(S, key, L, won) {
+  const po = S.phase === 'playoffs', PS = po ? (S.pstatsP || (S.pstatsP = {})) : S.pstats, GS = po ? (S.gstatsP || (S.gstatsP = {})) : S.gstats;
+  L.sk.forEach((l, i) => { if (!l) return; const k = key + ':' + i, P = PS[k] || (PS[k] = { g: 0, a: 0, s: 0, h: 0, gp: 0 });
+    P.g += l.g; P.a = (P.a || 0) + (l.a || 0); P.s += l.s; P.h += l.h; P.gp++; });
+  const G = GS[key] || (GS[key] = { sa: 0, ga: 0, gp: 0, w: 0, l: 0 }); G.sa += Math.max(L.gk.sa, L.gk.ga); G.ga += L.gk.ga; G.gp++;
+  if (won) G.w = (G.w || 0) + 1; else G.l = (G.l || 0) + 1;
 }
 function recordResult(slot, a, b, ga, gb, ot, La, Lb) {
   const S = slot.season;
@@ -3671,8 +3725,8 @@ function recordResult(slot, a, b, ga, gb, ot, La, Lb) {
       if (gf > gA) { t.w++; t.pts += 2; } else if (ot) { t.otl++; t.pts += 1; } else t.l++;
     }
   }
-  addLines(S, a, La || simLines(teamByKey(slot, a), ga, gb));
-  addLines(S, b, Lb || simLines(teamByKey(slot, b), gb, ga));
+  addLines(S, a, La || simLines(teamByKey(slot, a), ga, gb), ga > gb);
+  addLines(S, b, Lb || simLines(teamByKey(slot, b), gb, ga), gb > ga);
   S.log.push({ phase: S.phase, a, b, ga, gb, ot });
 }
 function simMatch(slot, a, b) { const r = simScore(teamByKey(slot, a), teamByKey(slot, b)); recordResult(slot, a, b, r.ga, r.gb, r.ot); return r.ga > r.gb ? a : b; }
@@ -3697,8 +3751,9 @@ function finishUserGame(ga, gb, ot, La, Lb) {
   const slot = SLOTS[RHL.slot], S = slot.season, ng = nextGame(slot), opp = ng.opp, won = ga > gb;
   const wasPlayoff = S.phase === 'playoffs';
   recordResult(slot, 'YOU', opp, ga, gb, ot, La, Lb);
-  let pts = (won ? 3 : ot ? 2 : 1) + Math.min(3, ga) + (wasPlayoff && won ? 2 : 0);
-  S.upg += pts;
+  const earned = (won ? 3 : ot ? 2 : 1) + Math.min(3, ga) + (wasPlayoff && won ? 2 : 0);
+  S.upgF = (S.upgF || 0) + earned * 6 / (S.len || 6);                        // a 12-game season earns half as much per game
+  const pts = Math.floor(S.upgF + 1e-9); S.upgF -= pts; S.upg += pts;
   let note = '', madePlayoffs = false;
   if (S.phase === 'regular') {
     for (const m of S.rounds[S.round]) if (!m.includes('YOU')) simMatch(slot, m[0], m[1]);
@@ -3728,6 +3783,8 @@ function finishUserGame(ga, gb, ot, La, Lb) {
   saveSlots();
   return { won, ot, pts, ga, gb, opp, label: ng.label, note, madePlayoffs };
 }
+// between season games: anyone who played bounces back to at least ~75% (more with Endurance); benched players are fresh
+function overnight(e, p) { const en = rv(p, 'end'); return Math.min(1, Math.max(e + 0.45 * (1 + (en - 6) * 0.08), 0.75 + (en - 6) * 0.04)); }
 function seasonEnergy(S, n) { if (!S.energy || S.energy.length !== n) S.energy = Array(n).fill(1); return S.energy; }
 function playSeasonGame() {
   const slot = SLOTS[RHL.slot], S = slot.season, ng = nextGame(slot); if (!ng) return;
@@ -3743,13 +3800,13 @@ function simSeasonGame() {
   const E = seasonEnergy(S, slot.team.skaters.length), dressed = (game.defs = [slot.team, slot.team], autoLineup(0, E));
   const r = simScore(slot.team, teamByKey(slot, ng.opp));
   const La = simLines(slot.team, r.ga, r.gb, dressed);
-  S.energy = E.map((e, i) => dressed.includes(i) ? Math.min(1, e - 0.3 + 0.45) : 1);
+  const SK = slot.team.skaters; S.energy = E.map((e, i) => dressed.includes(i) ? overnight(e - 0.3 * clamp(1 - (rv(SK[i], 'end') - 6) * 0.08, 0.6, 1.4), SK[i]) : 1);
   showPostgame(finishUserGame(r.ga, r.gb, r.ot, La), true);
 }
 function seasonEndGame() {     // from endGame() when a season game finishes
   const L = t => ({ sk: game.pgst[t].map((st, i) => game.dressed[t][i] ? { ...st } : null), gk: { sa: game.shots[1 - t], ga: game.score[1 - t] } });
   const S = SLOTS[RHL.slot].season;
-  S.energy = game.energy[0].map((e, i) => game.dressed[0][i] ? Math.min(1, e + 0.45) : 1);   // overnight rest
+  const SK = SLOTS[RHL.slot].team.skaters; S.energy = game.energy[0].map((e, i) => game.dressed[0][i] ? overnight(e, SK[i]) : 1);   // overnight rest
   showPostgame(finishUserGame(game.score[0], game.score[1], game.overtime, L(0), L(1)), false);
 }
 function showPostgame(res, simmed) {
@@ -3762,7 +3819,7 @@ function showPostgame(res, simmed) {
   showMenu('post', `<div class="mwrap"><p class="sub">${res.label} · ${simmed ? 'SIMULATED' : 'FINAL'}${res.ot ? ' (OT)' : ''}</p>
     <div class="vs">${logoSVG(T, 64)}<h1 class="${res.won ? '' : 'lose'}" style="font-size:clamp(40px,9vw,84px)">${res.ga} – ${res.gb}</h1>${logoSVG(O, 64)}</div>
     <p class="final">${res.won ? 'WIN' : res.ot ? 'OVERTIME LOSS' : 'LOSS'} vs ${esc(O.city)} ${esc(O.name)}</p>
-    <p class="final hotx">+${res.pts} UPGRADE POINTS</p>${extra}
+    <p class="final hotx">+${res.pts} UPGRADE POINTS</p>${extra}${S.phase === 'done' ? awardsHTML(slot) : ''}
     <div class="mrow"><button class="mbtn hot" data-act="hub" data-back="1">CONTINUE</button></div></div>`);
 }
 const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th');
@@ -3795,13 +3852,13 @@ function showHub(i) {
       ${S.champ ? `<div class="fin">🏆 ${teamCell(S.champ)}</div>` : ''}</div>` : '';
   const table = `<table class="tbl"><tr><th></th><th style="text-align:left">TEAM</th><th>GP</th><th>W</th><th>L</th><th>OTL</th><th>PTS</th><th>GF</th><th>GA</th></tr>
     ${st.map((k, n) => { const r = S.table[k]; return `<tr class="${k === 'YOU' ? 'me' : ''} ${n === 3 ? 'cut' : ''}"><td>${n + 1}</td><td style="text-align:left">${teamCell(k)}</td><td>${r.gp}</td><td>${r.w}</td><td>${r.l}</td><td>${r.otl}</td><td><b>${r.pts}</b></td><td>${r.gf}</td><td>${r.ga}</td></tr>`; }).join('')}</table>`;
-  const ps = k => S.pstats[k] || { g: 0, s: 0, h: 0, gp: 0 }, gs = S.gstats.YOU || { sa: 0, ga: 0 };
+  const ps = k => { const x = S.pstats[k] || { g: 0, a: 0, s: 0, h: 0, gp: 0 }; return { ...x, a: x.a || 0, pts: x.g + (x.a || 0) }; }, gs = S.gstats.YOU || { sa: 0, ga: 0 };
   const svp = g => g.sa ? (1 - g.ga / g.sa).toFixed(3).replace(/^0/, '') : '—';
   const EN = seasonEnergy(S, R.skaters.length);
-  const mine = `<table class="tbl"><tr><th>#</th><th style="text-align:left">PLAYER</th><th>POS</th><th>SPD</th><th>SHT</th><th>CHK</th><th>GP</th><th>G</th><th>SHOTS</th><th>HITS</th><th>ENERGY</th></tr>
-    ${R.skaters.map((p, k) => { const x = ps('YOU:' + k), e = EN[k]; return `<tr><td>${p.num}</td><td style="text-align:left">${esc(p.first)} ${esc(p.last)}</td><td>${p.pos}</td><td>${p.r.spd}</td><td>${p.r.sht}</td><td>${p.r.chk}</td><td>${x.gp}</td><td><b>${x.g}</b></td><td>${x.s}</td><td>${x.h}</td>
+  const mine = `<table class="tbl"><tr><th>#</th><th style="text-align:left">PLAYER</th><th>POS</th><th>SPD</th><th>SHT</th><th>CHK</th><th>PAS</th><th>END</th><th>GP</th><th>G</th><th>A</th><th>PTS</th><th>SHOTS</th><th>HITS</th><th>ENERGY</th></tr>
+    ${R.skaters.map((p, k) => { const x = ps('YOU:' + k), e = EN[k]; return `<tr><td>${p.num}</td><td style="text-align:left">${esc(p.first)} ${esc(p.last)}</td><td>${p.pos}</td><td>${p.r.spd}</td><td>${p.r.sht}</td><td>${p.r.chk}</td><td>${rv(p, 'pas')}</td><td>${rv(p, 'end')}</td><td>${x.gp}</td><td>${x.g}</td><td>${x.a}</td><td><b>${x.pts}</b></td><td>${x.s}</td><td>${x.h}</td>
       <td><span class="en sm"><i style="width:${Math.round(e * 100)}%;background:${enCol(e)}"></i></span></td></tr>`; }).join('')}
-    <tr><td>${R.goalie.num}</td><td style="text-align:left">${esc(R.goalie.first)} ${esc(R.goalie.last)}</td><td>G</td><td colspan="4">GOL ${R.goalie.r.gol}</td><td colspan="4">SV% ${svp(gs)}</td></tr></table>`;
+    <tr><td>${R.goalie.num}</td><td style="text-align:left">${esc(R.goalie.first)} ${esc(R.goalie.last)}</td><td>G</td><td colspan="6">GOL ${R.goalie.r.gol}</td><td colspan="6">SV% ${svp(gs)} · ${gs.w || 0}-${gs.l || 0}</td></tr></table>`;
   const all = [];
   for (const k of S.keys) roster(teamByKey(slot, k)).skaters.forEach((p, n) => all.push({ k, p, s: ps(k + ':' + n) }));
   const lead = (f, lab) => all.slice().sort((a, b) => b.s[f] - a.s[f]).slice(0, 3).filter(x => x.s[f] > 0)
@@ -3810,17 +3867,90 @@ function showHub(i) {
     .map(k => `<div class="${k === 'YOU' ? 'me' : ''}">${logoSVG(teamByKey(slot, k), 18)} ${esc(roster(teamByKey(slot, k)).goalie.last)} <b>${svp(S.gstats[k])}</b></div>`).join('') || '<div><small>No games yet</small></div>';
   showMenu('hub', `<div class="mwrap wide hub">
     <div class="hubhead">${logoSVG(T, 64)}<div><h1 class="mt">${esc(T.city)} ${esc(T.name)}</h1>
-      <small>${t.w}-${t.l}-${t.otl} · ${t.pts} PTS · ${DIFF_NAMES[S.diffIdx]}</small></div></div>
-    ${next}${bracket}
+      <small>${t.w}-${t.l}-${t.otl} · ${t.pts} PTS · ${S.len || 6}-GAME SEASON · ${DIFF_NAMES[S.diffIdx]}</small></div></div>
+    ${next}${awardsHTML(slot)}${bracket}
     <div class="lbl">${LG().id} STANDINGS</div>${table}<p class="foot">Top 4 make the playoffs · semifinals and final are best of 3.</p>
     <div class="lbl">YOUR TEAM</div>${mine}
-    <div class="leaders"><div><span class="lbl">GOALS</span>${lead('g')}</div><div><span class="lbl">BIG HITS</span>${lead('h')}</div><div><span class="lbl">SAVE %</span>${gk}</div></div>
-    <div class="mrow"><button class="mbtn ${S.upg ? 'hot' : ''}" data-act="upg">UPGRADES (${S.upg} PTS)</button><button class="mbtn" data-act="edit" data-i="${i}">EDIT TEAM</button>
+    <div class="leaders"><div><span class="lbl">POINTS</span>${lead('pts')}</div><div><span class="lbl">GOALS</span>${lead('g')}</div><div><span class="lbl">BIG HITS</span>${lead('h')}</div><div><span class="lbl">SAVE %</span>${gk}</div></div>
+    <div class="mrow"><button class="mbtn hot" data-act="stats">LEAGUE STATS</button><button class="mbtn ${S.upg ? 'hot' : ''}" data-act="upg">UPGRADES (${S.upg} PTS)</button><button class="mbtn" data-act="edit" data-i="${i}">EDIT TEAM</button>
       <button class="mbtn" data-act="season" data-back="1">SAVE &amp; EXIT</button></div></div>`);
 }
 
+// ---------- league stats page ----------
+// every skater and goalie in the league: sortable, filter by team, regular season / playoffs / both
+const statBook = (S, phase, goalie) => {
+  const books = phase === 'po' ? [goalie ? S.gstatsP : S.pstatsP] : phase === 'all' ? [goalie ? S.gstats : S.pstats, goalie ? S.gstatsP : S.pstatsP] : [goalie ? S.gstats : S.pstats];
+  return k => { const out = goalie ? { sa: 0, ga: 0, gp: 0, w: 0, l: 0 } : { g: 0, a: 0, s: 0, h: 0, gp: 0 };
+    for (const B of books) { const x = B && B[k]; if (x) for (const f in out) out[f] += x[f] || 0; } return out; };
+};
+const svPct = g => g.sa ? (1 - g.ga / g.sa) : 0, fmtSv = g => g.sa ? svPct(g).toFixed(3).replace(/^0/, '') : '—';
+const SK_COLS = [['gp', 'GP'], ['g', 'G'], ['a', 'A'], ['pts', 'PTS'], ['s', 'SHOTS'], ['shp', 'SH%'], ['h', 'HITS']];
+const GK_COLS = [['gp', 'GP'], ['w', 'W'], ['l', 'L'], ['sv', 'SV%'], ['gaa', 'GAA'], ['sa', 'SHOTS'], ['ga', 'GA']];
+function statRows(slot, goalie, phase) {
+  const S = slot.season, get = statBook(S, phase, goalie), rows = [];
+  for (const k of S.keys) {
+    const T = teamByKey(slot, k), R = roster(T);
+    if (goalie) { const x = get(k); rows.push({ k, T, p: R.goalie, x, gp: x.gp, w: x.w, l: x.l, sv: svPct(x), gaa: x.gp ? x.ga / x.gp : 0, sa: x.sa, ga: x.ga }); }
+    else R.skaters.forEach((p, i) => { const x = get(k + ':' + i); rows.push({ k, T, p, x, gp: x.gp, g: x.g, a: x.a, pts: x.g + x.a, s: x.s, shp: x.s ? x.g / x.s : 0, h: x.h }); });
+  }
+  return rows;
+}
+function showStats() {
+  const slot = SLOTS[RHL.slot], S = slot.season, F = RHL.st, goalie = F.tab === 'gk', cols = goalie ? GK_COLS : SK_COLS;
+  if (!cols.some(c => c[0] === F.sort)) F.sort = goalie ? 'sv' : 'pts';
+  let rows = statRows(slot, goalie, F.phase).filter(r => F.team === 'ALL' || r.k === F.team);
+  const asc = F.sort === 'gaa' || F.sort === 'l' || F.sort === 'ga';                  // lower is better for these
+  rows.sort((a, b) => (asc ? (a.gp ? a[F.sort] : 99) - (b.gp ? b[F.sort] : 99) : b[F.sort] - a[F.sort]) || b.gp - a.gp);
+  const cell = (r, c) => c === 'shp' ? (r.x.s ? (r.shp * 100).toFixed(0) + '%' : '—') : c === 'sv' ? fmtSv(r.x) : c === 'gaa' ? (r.gp ? r.gaa.toFixed(2) : '—') : r[c];
+  const teamName = k => k === 'ALL' ? 'ALL TEAMS' : k === 'YOU' ? 'MY TEAM' : teamByKey(slot, k).name.toUpperCase();
+  const head = `<tr><th>#</th><th style="text-align:left">${goalie ? 'GOALIE' : 'PLAYER'}</th><th style="text-align:left">TEAM</th>${goalie ? '' : '<th>POS</th>'}
+    ${cols.map(([c, l]) => `<th><button class="sortb ${F.sort === c ? 'on' : ''}" data-act="stSort" data-k="${c}">${l}${F.sort === c ? (asc ? ' ▲' : ' ▼') : ''}</button></th>`).join('')}</tr>`;
+  const body = rows.map((r, n) => `<tr class="${r.k === 'YOU' ? 'me' : ''}"><td>${n + 1}</td><td style="text-align:left">#${r.p.num} ${esc(r.p.first)} <b>${esc(r.p.last)}</b></td>
+    <td style="text-align:left"><span class="tcell">${logoSVG(r.T, 18)} ${esc(r.T.id)}</span></td>${goalie ? '' : `<td>${r.p.pos}</td>`}
+    ${cols.map(([c]) => `<td${c === F.sort ? ' class="sorted"' : ''}>${cell(r, c)}</td>`).join('')}</tr>`).join('');
+  const phaseName = { reg: 'REGULAR SEASON', po: 'PLAYOFFS', all: 'SEASON + PLAYOFFS' }[F.phase];
+  const sortName = (cols.find(c => c[0] === F.sort) || ['', ''])[1];
+  showMenu('stats', `<div class="mwrap wide"><h1 class="mt">${LG().id} LEAGUE STATS</h1>
+    <div class="mrow"><button class="mbtn ${!goalie ? 'hot' : ''}" data-act="stTab" data-v="sk">SKATERS</button><button class="mbtn ${goalie ? 'hot' : ''}" data-act="stTab" data-v="gk">GOALIES</button></div>
+    <div class="mrow"><button class="mbtn sm" data-act="stTeam">TEAM: ${esc(teamName(F.team))}</button><button class="mbtn sm" data-act="stPhase">${phaseName}</button>
+      <button class="mbtn sm" data-act="stSort" data-k="next">SORT: ${sortName}</button></div>
+    <div class="tblwrap"><table class="tbl stats">${head}${body}</table></div>
+    <p class="foot">Tap a column to sort. ${goalie ? 'GAA = goals against per game.' : 'PTS = goals + assists · SH% = shooting percentage.'} Your players are highlighted.</p>
+    <div class="mrow"><button class="mbtn" data-act="hub" data-back="1">BACK</button></div></div>`);
+}
+function statsAct(a, d) {
+  const F = RHL.st, S = SLOTS[RHL.slot].season;
+  if (a === 'stTab') F.tab = d.v;
+  else if (a === 'stTeam') { const o = ['ALL', 'YOU', ...S.keys.filter(k => k !== 'YOU')]; F.team = o[(o.indexOf(F.team) + 1) % o.length]; }
+  else if (a === 'stPhase') { const o = ['reg', 'po', 'all']; F.phase = o[(o.indexOf(F.phase) + 1) % 3]; }
+  else if (a === 'stSort') { const cols = F.tab === 'gk' ? GK_COLS : SK_COLS; F.sort = d.k === 'next' ? cols[(cols.findIndex(c => c[0] === F.sort) + 1) % cols.length][0] : d.k; }
+  const act = a === 'stSort' && d.k !== 'next' ? null : a; showStats();
+  if (act) { RHL.focus = menuButtons().findIndex(b => b.dataset.act === a && (a !== 'stTab' || b.dataset.v === d.v)); markFocus(); }
+}
+// ---------- end-of-season awards (regular season) ----------
+function seasonAwards(slot) {
+  const S = slot.season; if (!S || S.phase !== 'done') return null;
+  if (S.awards) return S.awards;
+  const sk = statRows(slot, false, 'reg').filter(r => r.gp > 0), gk = statRows(slot, true, 'reg').filter(r => r.gp > 0);
+  const best = (list, f, tie) => list.slice().sort((a, b) => f(b) - f(a) || (tie ? tie(b) - tie(a) : 0) || a.gp - b.gp)[0];
+  const minGp = Math.max(1, Math.floor(userGames(S) / 2));
+  const A = [], add = (title, blurb, r, line) => { if (r) A.push({ title, blurb, k: r.k, name: `${r.p.first} ${r.p.last}`, num: r.p.num, line }); };
+  const mvp = best(sk, r => r.pts, r => r.g); add('LEAGUE MVP', 'Most points', mvp, mvp && `${mvp.g} G · ${mvp.a} A · ${mvp.pts} PTS`);
+  const gs = best(sk, r => r.g, r => r.shp); add('GOAL SCORER', 'Most goals', gs, gs && `${gs.g} goals on ${gs.s} shots`);
+  const pm = best(sk, r => r.a, r => r.pts); add('PLAYMAKER', 'Most assists', pm, pm && `${pm.a} assists`);
+  const hh = best(sk, r => r.h); add('HARDEST HITTER', 'Most big hits', hh, hh && `${hh.h} big hits`);
+  const bg = best(gk.filter(r => r.gp >= minGp), r => r.sv, r => r.w); add('BEST GOALIE', 'Top save %', bg, bg && `${fmtSv(bg.x)} SV% · ${bg.w}-${bg.l}`);
+  const mine = best(sk.filter(r => r.k === 'YOU'), r => r.pts, r => r.g + r.h * 0.01); add('YOUR TEAM MVP', 'Your top player', mine, mine && `${mine.g} G · ${mine.a} A · ${mine.h} hits`);
+  S.awards = A; saveSlots(); return A;
+}
+function awardsHTML(slot) {
+  const A = seasonAwards(slot); if (!A || !A.length) return '';
+  return `<div class="lbl">🏆 SEASON AWARDS</div><div class="awards">${A.map(w => { const T = teamByKey(slot, w.k);
+    return `<div class="award ${w.k === 'YOU' ? 'me' : ''}"><small>${w.title}</small><div class="tcell">${logoSVG(T, 30)}<b>#${w.num} ${esc(w.name)}</b></div><span>${esc(w.line)}</span></div>`; }).join('')}</div>`;
+}
+
 // ---------- upgrades ----------
-const upCost = v => v >= 8 ? 2 : 1;
+const upCost = v => v >= 9 ? 4 : v >= 8 ? 3 : v >= 6 ? 2 : 1;      // cost to go from v to v+1: up to 6 = 1, 7–8 = 2, 9 = 3, 10 = 4
 function buyUpgrade(pi, k) {
   const slot = SLOTS[RHL.slot], S = slot.season, T = slot.team, p = pi === 9 ? T.goalie : T.skaters[pi];
   const v = p.r[k], c = upCost(v);
@@ -3834,8 +3964,8 @@ function showUpgrades() {
       return `<div class="rate"><span>${n}</span><span class="bar"><i style="width:${v * 10}%"></i></span><b>${v}</b>
         <button class="mbtn sm" data-act="buy" data-p="${pi}" data-k="${k}" ${ok ? '' : 'disabled'}>${v >= 10 ? 'MAX' : `+1 (${c} PT${c > 1 ? 'S' : ''})`}</button></div>`; }).join('')}</div>`;
   showMenu('upg', `<div class="mwrap wide"><h1 class="mt">UPGRADES</h1><p class="final hotx">${S.upg} POINTS TO SPEND</p>
-    <p class="foot">Earn points every game: win +3, OT loss +2, loss +1, +1 per goal (max 3), +2 for a playoff win. Ratings of 8+ cost 2 points.</p>
-    <div class="upgrid">${T.skaters.map((p, k) => row(p, k, [['spd', 'SPD'], ['sht', 'SHT'], ['chk', 'CHK']])).join('')}${row(T.goalie, 9, [['gol', 'GOL']])}</div>
+    <p class="foot">Earn points every game: win +3, OT loss +2, loss +1, +1 per goal (max 3), +2 for a playoff win${(S.len || 6) === 12 ? ' (halved in a 12-game season)' : ''}. Raising a rating costs 1 point up to 6, then 2 for 7–8, 3 for 9 and 4 for 10.</p>
+    <div class="upgrid">${T.skaters.map((p, k) => row(p, k, [['spd', 'SPD'], ['sht', 'SHT'], ['chk', 'CHK'], ['pas', 'PAS'], ['end', 'END']])).join('')}${row(T.goalie, 9, [['gol', 'GOL']])}</div>
     <div class="mrow"><button class="mbtn hot" data-act="hub" data-back="1">DONE</button></div></div>`);
 }
 
@@ -3911,7 +4041,7 @@ function startReplay() {
   setState('replay'); REPLAY.at = performance.now(); applyFrame(B[0]); stepReplay(0);
   camLook.set(puck.x, 0, puck.z); REPLAY.cut = true;
   document.body.classList.add('replaying');
-  if (game.scorer) showNameBar(game.scorer, 'GOAL', 4.5);
+  if (game.scorer) showNameBar(game.scorer, game.goalTag || 'GOAL', 4.5);
   return true;
 }
 function stepReplay(dt) {
