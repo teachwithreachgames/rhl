@@ -160,6 +160,10 @@
   #replayTag i{width:12px;height:12px;border-radius:50%;background:#ff2a2a;animation:blink 1s steps(2) infinite}
   #replayTag small{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:0;color:#fffa}
   body.replaying #replayTag{display:flex}
+  #pracHint{position:absolute;bottom:2.5%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;color:#fff;background:#0b1328cc;padding:6px 14px;border-radius:16px;display:none;pointer-events:none}
+  body.prac #pracHint{display:block}
+  #newPuck{display:none;pointer-events:auto;margin-left:8px;font-family:inherit;font-size:12px;padding:6px 12px;border-radius:14px;border:2px solid #fff;background:#16a34acc;color:#fff}
+  body.touch #newPuck{display:inline-block}
   #foHint{position:absolute;bottom:5%;left:0;right:0;text-align:center;font-size:13px;pointer-events:none;letter-spacing:1px;text-shadow:0 2px 0 #000;opacity:0;transition:opacity .2s}
   #foHint b{color:#ffd000}#foHint small{display:block;font-family:system-ui,sans-serif;font-size:12px;color:#fffb;margin-top:4px}
   #soBar{position:absolute;top:62px;left:50%;transform:translateX(-50%);display:none;flex-direction:column;gap:4px;background:#111827e6;border:2px solid #f2c300;border-radius:8px;padding:6px 12px}
@@ -211,6 +215,7 @@
   #btns button{border-radius:50%;border:3px solid #fff;font-family:inherit;font-size:12px;color:#fff;touch-action:none}
   #btns button.on{filter:brightness(1.5);transform:scale(.94)}
   .b-turbo{background:#f59e0bcc}.b-pass{background:#1e5bd8cc}
+  .b-deke{background:#16a34acc;position:absolute;top:-66px;left:8px;width:58px;height:58px}
   .b-shoot{background:#d42a2acc;grid-column:2;grid-row:1/3;align-self:center;height:90px;font-size:14px!important}
 </style>
 </head>
@@ -230,6 +235,7 @@
     <div id="chargeWrap"><div class="label">SHOT POWER</div><div class="meter"><div id="chargeBar"></div></div></div>
   </div>
   <div id="msg"></div>
+  <div id="pracHint">L DEKE · R NEW PUCK · P PAUSE <button id="newPuck">NEW PUCK</button></div>
   <div id="foHint">PRESS <b>SHOOT</b> THE MOMENT THE PUCK DROPS <small>SPACE · A / ✕</small></div>
   <div id="soBar"></div>
   <div id="lbTop"></div><div id="lbBot"></div>
@@ -244,6 +250,7 @@
     <button class="b-turbo" data-act="turbo">TURBO</button>
     <button class="b-shoot" data-act="shoot">SHOOT<br>CHECK</button>
     <button class="b-pass" data-act="pass">PASS</button>
+    <button class="b-deke" data-act="deke">DEKE</button>
   </div>
 </div>
 
@@ -337,10 +344,10 @@ const leagueTeams = () => LG().teams;
 const DIFFS = {
   // think = seconds between CPU decisions (lower = quicker reads) · smart = 0–1 how well they position and pick passes
   EASY:   { cpuSpd: 0.95, check: 0.25, poke: 0.55, cpuGoalie: 0.82, myGoalie: 1.12, aim: 0.85, think: 0.5,  smart: 0.55 },
-  NORMAL: { cpuSpd: 1.0,  check: 0.5, poke: 1.0,  cpuGoalie: 1.0,  myGoalie: 1.0,  aim: 0.5,  think: 0.28, smart: 0.8 },
-  HARD:   { cpuSpd: 1.04, check: 0.8, poke: 1.45, cpuGoalie: 1.14, myGoalie: 0.94, aim: 0.28, think: 0.14, smart: 1 },
+  NORMAL: { cpuSpd: 1.0,  check: 0.5, poke: 1.0,  cpuGoalie: 1.0,  myGoalie: 1.0,  aim: 0.5,  think: 0.28, smart: 0.8, deke: 0.15 },
+  HARD:   { cpuSpd: 1.04, check: 0.8, poke: 1.45, cpuGoalie: 1.14, myGoalie: 0.94, aim: 0.28, think: 0.14, smart: 1, deke: 0.45 },
   // PRO: everything a step up, plus tricks only this level uses — jumping passes, backchecking, more one-timers and high shots
-  PRO:    { cpuSpd: 1.05, check: 0.85, poke: 1.55, cpuGoalie: 1.16, myGoalie: 0.94, aim: 0.25, think: 0.11, smart: 1, lane: 0.4, intercept: true, backcheck: true, ot: 0.7, shotMin: 0.6 },
+  PRO:    { cpuSpd: 1.05, check: 0.85, poke: 1.55, cpuGoalie: 1.16, myGoalie: 0.94, aim: 0.25, think: 0.11, smart: 1, lane: 0.4, intercept: true, backcheck: true, ot: 0.7, shotMin: 0.6, deke: 0.6 },
 };
 const DIFF_NAMES = ['EASY', 'NORMAL', 'HARD', 'PRO'];
 const PERIOD_NAMES = ['1ST', '2ND', '3RD'];
@@ -2085,8 +2092,8 @@ function ember(x, y, z) { spawnP(x + rand(-0.3, 0.3), y, z + rand(-0.3, 0.3), ra
 
 // ---------------- INPUT ----------------
 const keys = {}, touchAct = {}, latch = {}, stick = { x: 0, z: 0 };
-const KEYMAP = { Space: 'shoot', KeyJ: 'pass', KeyK: 'turbo' };   // WASD / arrows move
-const ACTS = ['shoot', 'pass', 'turbo'];
+const KEYMAP = { Space: 'shoot', KeyJ: 'pass', KeyK: 'turbo', KeyL: 'deke' };   // WASD / arrows move
+const ACTS = ['shoot', 'pass', 'turbo', 'deke'];
 function act(n) { if (touchAct[n] || (typeof pad !== 'undefined' && pad.act[n])) return true; for (const k in KEYMAP) if (KEYMAP[k] === n && keys[k]) return true; return false; }
 const pressed = n => { if (!latch[n]) return false; latch[n] = false; return true; };   // a press is used up once read (stops double switches)
 function readMove() {
@@ -2108,6 +2115,7 @@ addEventListener('keydown', e => {
   if (game.menu) { if (!e.repeat) menuKey(e.code); return; }
   if (!e.repeat && ['Space', 'Enter', 'KeyJ'].includes(e.code)) skipReplay();
   if (!e.repeat && KEYMAP[e.code]) latch[KEYMAP[e.code]] = true;
+  if (!e.repeat && e.code === 'KeyR' && game.mode === 'practice') practiceNewPuck();
   keys[e.code] = true;
   if (e.code === 'Enter' && game.state === 'over' && game.mode === 'quick') showSelect();
   if (e.code === 'Enter' && game.state === 'intermission' && game.stateT > 0.6) nextPeriod();
@@ -2191,6 +2199,8 @@ function circlePush(s, o, R) {
 
 function stepSkater(s, mx, mz, dt) {
   s.checkCD = Math.max(0, s.checkCD - dt); s.pickupCD = Math.max(0, s.pickupCD - dt); s.flying = Math.max(0, s.flying - dt);
+  if (s.dekeT > 0) { s.dekeT = Math.max(0, s.dekeT - dt); if (puck.owner !== s) s.dekeT = 0; }
+  s.dekeCD = Math.max(0, (s.dekeCD || 0) - dt); s.dekeAfter = Math.max(0, (s.dekeAfter || 0) - dt);
   if (s.fire > 0) { s.fire -= dt; if (s.fire <= 0) s.streak = 0; }
   if (s.stun > 0) {
     s.stun -= dt; const f = Math.exp(-1.4 * dt); s.vx *= f; s.vz *= f; s.turboOn = false;
@@ -2311,7 +2321,7 @@ function pokeCheck(s) {
   if (s.rig) s.rig.playUpperOnce('Punch_Cross', 2.4, 0.25);
   const o = puck.owner; if (!o || o.isGoalie || o.team === s.team) return;
   const sp = stickPoint(s);
-  if (Math.hypot(puck.x - sp.x, puck.z - sp.z) < 1.25 && Math.random() < 0.55) {
+  if (Math.hypot(puck.x - sp.x, puck.z - sp.z) < 1.25 && Math.random() < (o.dekeT > 0 ? 0.15 : 0.55)) {
     puck.owner = null; o.pickupCD = 0.6; puck.vx = Math.cos(s.facing) * 6 + rand(-2, 2); puck.vz = Math.sin(s.facing) * 6 + rand(-2, 2); sfx.pass();
   }
 }
@@ -2339,7 +2349,7 @@ function gainPuck(s) {
   const ch = puck.chain || (puck.chain = []);                  // who has had the puck, for assists (cleared when the other team gets it)
   if (ch.length && ch[ch.length - 1].team !== s.team) ch.length = 0;
   if (ch[ch.length - 1] !== s) ch.push(s);
-  puck.owner = s; puck.lastTouch = s; s.shootDelay = null; s.laneBias = rand(-3, 3); s.charging = false;
+  puck.owner = s; puck.lastTouch = s; s.shootDelay = null; s.laneBias = rand(-3, 3); s.charging = false; s.dekedCarry = false;
   if (s.team === 0 && game.state !== 'title') game.human = s;
   // ONE-TIMER: shoot straight off the pass (you: hold SPACE as the pass arrives)
   if (fromPass && (game.state === 'play' || game.state === 'title')) {
@@ -2357,6 +2367,25 @@ function aiWantsOneTimer(s) {
   return fwd > 2 && d < 11 && Math.abs(s.z) < fwd * 0.9 + 1.5 && Math.random() < (iqOf(s.team).ot || 0.6);
 }
 
+// ---------------- DEKE ----------------
+// The carrier pulls the puck across to the backhand and back (≈½ s). Up close, the goalie may bite on the
+// fake and lunge that way, opening the other side; good goalies bite less. Poke checks rarely work mid-deke.
+const DEKE_T = 0.5;
+function deke(s) {
+  if (puck.owner !== s || s.dekeT > 0 || (s.dekeCD || 0) > 0 || s.stun > 0) return false;
+  s.dekeT = DEKE_T; s.dekeCD = 1.0; s.dekeAfter = 1.3; s.charging = false; s.charge = 0; sfx.whoosh();
+  const g = goalies[1 - s.team], atk = atkDir(s.team), goalX = atk * CFG.GOAL_X;
+  const fwd = (goalX - s.x) * atk, d = Math.hypot(goalX - s.x, s.z);
+  if (fwd > 0.5 && d < 12 && !g.hold) {
+    const gm = g.react / CFG.GOALIE_REACT;                       // goalie quality (rating × difficulty), ~0.8–1.3
+    const p = clamp(0.85 - (gm - 1) * 1.8 - (d > 8 ? 0.3 : 0), 0.2, 0.9);
+    const cf = Math.cos(s.facing);                               // the backhand side is to the carrier's left: −cos(facing) in z
+    let dir = Math.abs(cf) > 0.3 ? -Math.sign(cf) : (s.z > 0 ? -1 : 1);
+    if (Math.random() < p) { g.bite = { z: clamp(g.z + dir * 1.6, -(CFG.GOAL_HW - 0.25), CFG.GOAL_HW - 0.25), t: 0.3 + 0.45 * p }; s.dekeBit = true; }
+    else s.dekeBit = false;
+  }
+  return true;
+}
 // where a shot is going: the far corner from the goalie, or the corner you hold toward (W / S)
 function aimFor(s, mv) {
   const g = goalies[1 - s.team];
@@ -2390,7 +2419,7 @@ function shoot(s, power, mv, ot) {
 function bestPassTarget(s, mv) {
   let best = null, bs = -1e9; const atk = atkDir(s.team);
   for (const m of teams[s.team]) {
-    if (m === s || m.stun > 0) continue;
+    if (m === s || m.stun > 0 || m.benched) continue;
     const dx = m.x - s.x, dz = m.z - s.z, d = Math.hypot(dx, dz) || 1;
     let score;
     if (mv && Math.hypot(mv.x, mv.z) > 0.3) score = (dx * mv.x + dz * mv.z) / d * 10 - d * 0.1;
@@ -2453,6 +2482,7 @@ function goalieSave(g) {
   if (!g.rolled) { g.rolled = true; if (sp > 26 && Math.abs(along) < 0.22 && Math.random() < CFG.FIVE_HOLE) { g.passThrough = true; return; } }
   const nx = dx / (d || 1), nz = dz / (d || 1);
   puck.x = cx + nx * R; puck.z = cz + nz * R;
+  if (game.prac && game.mode === 'practice' && puck.shotT != null) game.prac.saves++;
   g.saveAnim = 0.4; sfx.save(); puck.oneTimer = false; puck.passTo = null; puck.shotT = null;
   const glove = py > 0.6 && along < -0.15 && Math.random() < 0.8;                    // high on the glove side: caught
   if (sp < 15 || glove) { puck.owner = g; g.hold = 0.8; puck.vx = puck.vz = 0; puck.y = 0; puck.vy = 0;           // covered up / snagged
@@ -2465,6 +2495,7 @@ function goalieSave(g) {
   if (sp > 18) { showMsg(pick(['SAVE!', 'DENIED!', 'ROBBED!']), 'save', 0.8); showNameBar(g, 'SAVE', 1.4); }
 }
 function goalieClear(g) {
+  if (game.mode === 'practice' && game.state === 'play') { g.hold = 0; practiceNewPuck(); return; }
   let best = null, bd = 1e9;
   for (const s of teams[g.team]) { if (s.stun > 0) continue; const d = dist(s, g); if (d < bd) { bd = d; best = s; } }
   puck.owner = null; g.hold = 0; puck.lastTouch = null; puck.y = 0; puck.vy = 0; puck.chain = [];   // a goalie covering it ends the play
@@ -2482,8 +2513,10 @@ function updatePuck(dt) {
       o.hold -= dt; if (o.hold <= 0) goalieClear(o);
       return;
     }
-    const cf = Math.cos(o.facing), sf = Math.sin(o.facing), side = 0.38 + Math.sin(o.anim * 1.3) * 0.12;
-    puck.x = o.x + cf * 1.2 - sf * side; puck.z = o.z + sf * 1.2 + cf * side;
+    const cf = Math.cos(o.facing), sf = Math.sin(o.facing);
+    let side = 0.38 + Math.sin(o.anim * 1.3) * 0.12, fw = 1.2;
+    if (o.dekeT > 0) { const q = Math.sin(Math.PI * (1 - o.dekeT / DEKE_T)); side = 0.38 - 1.15 * q; fw = 1.2 - 0.2 * q; }   // across to the backhand and back
+    puck.x = o.x + cf * fw - sf * side; puck.z = o.z + sf * fw + cf * side;
     puck.vx = o.vx; puck.vz = o.vz;
     boardCollide(puck, CFG.PUCK_R, 0);
     if (live) checkGoalSeg(puck.px, puck.x, puck.z);
@@ -2517,7 +2550,7 @@ function pickups(dt) {
       if (s.stun > 0 || s.pickupCD > 0) continue;
       const sp = stickPoint(s);
       if (Math.hypot(puck.x - sp.x, puck.z - sp.z) < 0.75) {
-        const rate = s === game.human ? 1.4 : s.team === 1 ? game.diff.poke : CFG.AI_POKE_RATE;
+        const rate = (s === game.human ? 1.4 : s.team === 1 ? game.diff.poke : CFG.AI_POKE_RATE) * (o.dekeT > 0 ? 0.25 : 1);
         if (Math.random() < rate * dt) { o.pickupCD = 0.7; gainPuck(s); sfx.pass(); break; }
       }
     }
@@ -2554,11 +2587,13 @@ function updateGoalie(g, dt) {
     const t = (g.x - puck.x) / puck.vx;
     if (t > 0) { tz = clamp(puck.z + puck.vz * t, -(CFG.GOAL_HW - 0.2), CFG.GOAL_HW - 0.2); reading = true; }
   }
+  // bit on a deke: lunges to the fake side and can't read anything until he recovers
+  if (g.bite) { g.bite.t -= dt; if (g.bite.t <= 0 || g.hold) g.bite = null; else { tz = g.bite.z; reading = false; } }
   // a pass in the air makes him push across the crease: slower to react → one-timers beat him
   const passing = puck.passTo && !puck.owner, slow = passing ? CFG.GOALIE_PASS_LAG : 1;
-  const k = reading ? 1 : Math.min(1, g.react * slow * dt);
+  const k = reading || g.bite ? 1 : Math.min(1, g.react * slow * dt);
   g.trackX += (tx - g.trackX) * k; g.trackZ += (tz - g.trackZ) * k;
-  let mx = g.trackX - g.x, mz = g.trackZ - g.z; const ml = Math.hypot(mx, mz), maxStep = g.spd * (reading ? 1.35 : slow) * dt;
+  let mx = g.trackX - g.x, mz = g.trackZ - g.z; const ml = Math.hypot(mx, mz), maxStep = g.spd * (reading ? 1.35 : g.bite ? 1.5 : slow) * dt;
   if (ml > maxStep) { mx *= maxStep / ml; mz *= maxStep / ml; }
   g.x += mx; g.z += mz;
   // square up along the net→puck line (not toward the puck in flight, or the body turns sideways mid-shot)
@@ -2714,6 +2749,9 @@ function aiCarry(s, dt) {
     }
     const pressured = threat && td < 2.4;
     if (myQ > 0.34 || (myQ > 0.2 && pressured)) {                                   // good look → let it go
+      if (s.shootDelay === null && !s.dekedCarry && fwd > 2 && fwd < 9 && Math.random() < (iq.deke || 0)) {   // in tight: deke, then shoot
+        s.dekedCarry = true; if (deke(s)) s.shootDelay = DEKE_T + rand(0, 0.12);
+      }
       if (s.shootDelay === null) s.shootDelay = rand(0.05, 0.35) / iq.smart;
     } else if (bestM && (bv > myQ + 0.15 || (pressured && bv > 0.12) || (fwd > 30 && bv > 0.25 && pressured))) {
       pass(s, null, bestM); return ZERO;
@@ -2804,8 +2842,8 @@ function aiSkater(s, dt) {
 function switchHuman(manual) {
   if (game.state === 'shootout') return;
   let best = null, bd = 1e9;
-  for (const s of teams[0]) { if (s === game.human || s.stun > 0) continue; const d = dist(s, puck); if (d < bd) { bd = d; best = s; } }
-  if (!best && manual) for (const s of teams[0]) { if (s === game.human) continue; const d = dist(s, puck); if (d < bd) { bd = d; best = s; } }
+  for (const s of teams[0]) { if (s === game.human || s.stun > 0 || s.benched) continue; const d = dist(s, puck); if (d < bd) { bd = d; best = s; } }
+  if (!best && manual) for (const s of teams[0]) { if (s === game.human || s.benched) continue; const d = dist(s, puck); if (d < bd) { bd = d; best = s; } }
   if (best) { const old = game.human; game.human = best; if (old) { old.charging = false; old.charge = 0; } best.switchPulse = 0.35; if (manual) sfx.tick(); }
 }
 function humanControl(s, dt) {
@@ -2819,6 +2857,7 @@ function humanControl(s, dt) {
       if (!act('shoot')) { shoot(s, Math.max(0.2, s.charge), mv); s.charging = false; s.charge = 0; }
     }
     if (pressed('pass')) { s.charging = false; s.charge = 0; pass(s, mv); }
+    if (pressed('deke')) deke(s);
   } else if (puck.passTo === s && !puck.owner) {      // pass on its way to you
     pressed('shoot');
     s.otArmed = act('shoot');
@@ -2907,6 +2946,8 @@ function restBetweenPeriods() {
     game.energy[t] = game.energy[t].map((e, i) => Math.min(1, e + (game.lineup[t].includes(i) ? 0.2 * (1 + (rv(R[i], 'end') - 6) * 0.08) : 0.6))); }
 }
 function applyTeams() {
+  for (const s of allSkaters) s.benched = false;
+  document.body.classList.remove('prac');
   const D = game.diff = DIFFS[DIFF_NAMES[game.diffIdx]];
   for (let t = 0; t < 2; t++) {
     const T = game.defs[t], R = roster(T), kit = kitOf(T, game.awayTeam === t); TEAM_COLORS[t] = kit;
@@ -3026,6 +3067,7 @@ function aiShootout(s, dt) {
   const atk = atkDir(s.team), goalX = atk * CFG.GOAL_X, fwd = (goalX - s.x) * atk;
   if (!s.soPlan) s.soPlan = { side: Math.random() < 0.5 ? -1 : 1, at: rand(6.5, 9.5), deke: Math.random() < 0.5 };
   const P = s.soPlan;
+  if (P.deke && !P.did && puck.owner === s && fwd < P.at + 2.2) { P.did = true; deke(s); }
   s.turboHeld = fwd > 15;
   const tz = fwd > 10 ? P.side * 2.2 : P.deke ? -P.side * 1.3 : P.side * 1.2;    // drift wide, then cut across on a deke
   if (puck.owner === s && fwd < P.at) {                       // one-on-one: take the time to pick a spot
@@ -3076,13 +3118,16 @@ function goalScored(team, side) {
   if (game.state === 'title') { resetFaceoff(true); return; }
   if (game.state === 'shootout') { if (game.so && game.so.phase === 'live' && team === game.so.turn) soResult(true); return; }
   if (game.state !== 'play') return;
+  if (game.mode === 'practice' && team !== 0) { practiceNewPuck(); return; }
   game.score[team]++; game.goalSide = side; REPLAY.goalT = REPLAY.t;
   const fiveHole = goalies.find(g => g.side === side).passThrough;
   if (puck.owner) puck.owner = null;
   const scorer = puck.lastTouch && puck.lastTouch.team === team ? puck.lastTouch : null;
   setState('goal'); game.scorer = scorer;
   rumble(team === 0 ? 0.5 : 0.25, 0.8, team === 0 ? 600 : 250);
-  sfx.horn(); showMsg(fiveHole ? 'FIVE HOLE!' : puck.oneTimer ? 'ONE-TIMER!' : 'GOAL!', 'goal', 2.2);
+  const dekeGoal = scorer && scorer.dekeAfter > 0 && scorer.dekeBit;
+  if (dekeGoal && game.prac) game.prac.dekes++;
+  sfx.horn(); showMsg(fiveHole ? 'FIVE HOLE!' : puck.oneTimer ? 'ONE-TIMER!' : dekeGoal ? pick(['WHAT A DEKE!', 'UNDRESSED!', 'DEKED OUT!']) : 'GOAL!', 'goal', 2.2);
   const assists = [];                                       // up to two teammates who touched it before the scorer
   if (scorer) for (let i = (puck.chain || []).length - 1; i >= 0 && assists.length < 2; i--) { const c = puck.chain[i]; if (c.team !== team) break; if (c !== scorer && !assists.includes(c)) assists.push(c); }
   game.assists = assists;
@@ -3156,7 +3201,8 @@ function endGame() {
 }
 function togglePause() {
   game.paused = !game.paused;
-  if (game.paused) showMenu('pause', `<div class="mwrap"><h1>PAUSED</h1><div class="mlist">
+  const P = game.mode === 'practice' && game.prac, sh = game.shots[0];
+  if (game.paused) showMenu('pause', `<div class="mwrap"><h1>${P ? 'PRACTICE' : 'PAUSED'}</h1>${P ? `<p class="final">${game.score[0]} GOALS ON ${sh} SHOTS${sh ? ` (${Math.round(game.score[0] / sh * 100)}%)` : ''} · ${P.dekes} OFF A DEKE</p>` : ''}<div class="mlist">
       <button class="mbtn big" data-act="resume" data-back="1">RESUME</button>
       <button class="mbtn big" data-act="quit">${game.mode === 'season' ? 'QUIT GAME (NO RESULT)' : 'QUIT TO MENU'}</button></div>
       <p class="foot">P or ESC to resume</p></div>`);
@@ -3166,6 +3212,7 @@ function togglePause() {
 function updateLive(dt, live) {
   computeChasers(dt);
   for (const s of allSkaters) {
+    if (s.benched) continue;                                    // practice: not on the ice
     const mv = live && s === game.human ? humanControl(s, dt) : aiSkater(s, dt);
     stepSkater(s, mv.x, mv.z, dt);
     if (s.fire > 0 && Math.random() < 0.6) ember(s.x, rand(0.8, 1.8), s.z);
@@ -3175,12 +3222,13 @@ function updateLive(dt, live) {
   for (const g of goalies) updateGoalie(g, dt);
   updatePuck(dt);
   if (game.state === 'play' || game.state === 'title') pickups(dt);
-  if (live && game.state === 'play') {
+  if (live && game.state === 'play' && game.mode === 'practice') updatePractice(dt);
+  else if (live && game.state === 'play') {
     game.clock -= dt; if (game.clock <= 0) { game.clock = 0; endPeriod(); }
   }
 }
 function updateGlide(dt) {
-  for (const s of allSkaters) { s.turboHeld = false; stepSkater(s, 0, 0, dt); }
+  for (const s of allSkaters) { if (s.benched) continue; s.turboHeld = false; stepSkater(s, 0, 0, dt); }
   skaterCollisions();
   for (const g of goalies) updateGoalie(g, dt);
   updatePuck(dt);
@@ -3204,6 +3252,66 @@ overlay.addEventListener('pointerdown', e => {
   if (game.state === 'over') { if (e.target.closest('[data-tomenu]')) { setState('title'); resetFaceoff(true); showMainMenu(); } else showSelect(); }   // quick game: tap to play again
   else if (game.state === 'intermission' && game.stateT > 0.6) nextPeriod();
 });
+
+// ---------------- PRACTICE ----------------
+// You (plus two linemates if you like) against one goalie: no clock, no opponents, the puck comes right back
+// after a goal, a save that's covered up, or R / LB. Uses the quick-game team picks and difficulty.
+function practiceTeams() {
+  const QL = quickList();
+  for (let t = 0; t < 2; t++) game.teamIdx[t] = Math.min(game.teamIdx[t], QL.length - 1);
+  if (game.teamIdx[0] === game.teamIdx[1]) game.teamIdx[1] = (game.teamIdx[0] + 1) % QL.length;
+  return QL;
+}
+function showPracticeMenu() {
+  const QL = practiceTeams(), T = QL[game.teamIdx[0]], O = QL[game.teamIdx[1]], G = roster(O).goalie;
+  showMenu('practice', `<div class="mwrap"><h1 class="mt">PRACTICE</h1>
+    <p class="sub">YOU VS THE GOALIE · NO CLOCK</p>
+    <div class="vs">${logoSVG(T, 56)}<span class="final" style="margin:0 10px">VS</span>${logoSVG(O, 56)}</div>
+    <div class="mlist">
+      <button class="mbtn" data-act="prTeam">YOUR TEAM: ${esc(T.city.toUpperCase())} ${esc(T.name.toUpperCase())}</button>
+      <button class="mbtn" data-act="prGoalie">GOALIE: #${G.num} ${esc(G.first.toUpperCase())} ${esc(G.last.toUpperCase())} (${esc(O.id)} · ${G.r.gol}/10)</button>
+      <button class="mbtn" data-act="prLevel">GOALIE LEVEL: ${DIFF_NAMES[game.diffIdx]}</button>
+      <button class="mbtn" data-act="prMates">LINEMATES: ${RHL.prMates ? 'ON — PASS FOR ONE-TIMERS' : 'OFF — JUST YOU'}</button>
+      <button class="mbtn big hot" data-act="prGo">START PRACTICE</button>
+      <button class="mbtn" data-act="main" data-back="1">BACK</button></div>
+    <p class="foot">Try the new DEKE (L · Y / △ · DEKE button): get in close, deke, then shoot at the open side.</p>
+    <p class="foot">R or LB = new puck · P or START = pause / quit</p></div>`);
+}
+function practiceAct(a) {
+  const QL = practiceTeams(), n = QL.length;
+  if (a === 'prTeam') { do game.teamIdx[0] = (game.teamIdx[0] + 1) % n; while (game.teamIdx[0] === game.teamIdx[1]); }
+  else if (a === 'prGoalie') { do game.teamIdx[1] = (game.teamIdx[1] + 1) % n; while (game.teamIdx[1] === game.teamIdx[0]); }
+  else if (a === 'prLevel') game.diffIdx = (game.diffIdx + 1) % DIFF_NAMES.length;
+  else if (a === 'prMates') RHL.prMates = !RHL.prMates;
+  saveSel(); showPracticeMenu();
+  RHL.focus = menuButtons().findIndex(b => b.dataset.act === a); markFocus();
+}
+function startPractice() {
+  sfx.init(); const QL = practiceTeams();
+  game.mode = 'practice'; game.defs = [QL[game.teamIdx[0]], QL[game.teamIdx[1]]]; game.awayTeam = 1; game.youHome = true;
+  freshGameState(); applyTeams(); saveSel();
+  Object.assign(game, { score: [0, 0], shots: [0, 0], hits: [0, 0], fow: [0, 0], period: 1, flip: 1, overtime: false, paused: false, so: null, soWinner: -1, fo: null, clock: CFG.PERIOD_LEN });
+  game.prac = { saves: 0, dekes: 0, idle: 0 };
+  for (const s of allSkaters) { Object.assign(s, { streak: 0, fire: 0, turbo: 1, otArmed: false }); s.benched = s.team === 1 || (!RHL.prMates && s.idx > 0); }
+  game.menu = ''; hideOverlay(); document.body.classList.add('prac');
+  practiceNewPuck(); showMsg('PRACTICE', '', 1.2);
+}
+function practiceNewPuck() {
+  if (game.mode !== 'practice' || game.paused || game.menu) return;
+  resetPositions();
+  const atk = atkDir(0), me = teams[0][0];
+  for (const s of allSkaters) if (s.benched) Object.assign(s, { x: (s.team * 3 + s.idx) * 4 - 10, z: 400, vx: 0, vz: 0 });   // parked off the ice
+  teams[0][1].x = atk * 4; teams[0][1].z = -7; teams[0][2].x = atk * 4; teams[0][2].z = 7;
+  me.x = -atk * 3; me.z = 0; me.facing = atk > 0 ? 0 : Math.PI;
+  setState('play'); game.human = me; gainPuck(me); me.pickupCD = 0;
+  game.prac.idle = 0; game.goalSide = 0;
+}
+function updatePractice(dt) {           // after updateLive: no fatigue, and a fresh puck when this one is dead
+  if (game.energy) game.energy[0].fill(1);
+  const P = game.prac;
+  P.idle = puck.owner && !puck.owner.isGoalie ? 0 : P.idle + dt;
+  if (P.idle > 4.5) practiceNewPuck();
+}
 
 // ---------------- TEAM SELECT ----------------
 function teamCard(T) {
@@ -3411,10 +3519,13 @@ function menuAct(a, d) {
   switch (a) {
     case 'main': showMainMenu(); break;
     case 'league': setLeague(d.v); showMainMenu(); RHL.focus = d.v === 'RWHL' ? 1 : 0; markFocus(); break;
-    case 'hits': { const o = ['FULL', 'LIGHT', 'OFF']; game.hitMode = o[(o.indexOf(game.hitMode) + 1) % 3]; try { localStorage.setItem('rhl_hits', game.hitMode); } catch (e) {} showMainMenu(); RHL.focus = 4; markFocus(); break; }
-    case 'gfx': GFX.mode = GFX.mode === 'HIGH' ? 'LOW' : 'HIGH'; try { localStorage.setItem('rhl_gfx', GFX.mode); } catch (e) {} applyGraphics(); showMainMenu(); RHL.focus = 6; markFocus(); break;
-    case 'replays': game.replays = game.replays === 'ON' ? 'OFF' : 'ON'; try { localStorage.setItem('rhl_replays', game.replays); } catch (e) {} showMainMenu(); RHL.focus = 5; markFocus(); break;
+    case 'hits': { const o = ['FULL', 'LIGHT', 'OFF']; game.hitMode = o[(o.indexOf(game.hitMode) + 1) % 3]; try { localStorage.setItem('rhl_hits', game.hitMode); } catch (e) {} showMainMenu(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'hits'); markFocus(); break; }
+    case 'gfx': GFX.mode = GFX.mode === 'HIGH' ? 'LOW' : 'HIGH'; try { localStorage.setItem('rhl_gfx', GFX.mode); } catch (e) {} applyGraphics(); showMainMenu(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'gfx'); markFocus(); break;
+    case 'replays': game.replays = game.replays === 'ON' ? 'OFF' : 'ON'; try { localStorage.setItem('rhl_replays', game.replays); } catch (e) {} showMainMenu(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'replays'); markFocus(); break;
     case 'quick': showSelect(); break;
+    case 'practice': showPracticeMenu(); break;
+    case 'prTeam': case 'prGoalie': case 'prLevel': case 'prMates': practiceAct(a); break;
+    case 'prGo': startPractice(); break;
     case 'season': RHL.confirmDel = -1; showSlots(); break;
     case 'slen': RHL.seasonLen = RHL.seasonLen === 6 ? 12 : 6; try { localStorage.setItem('rhl_slen', RHL.seasonLen); } catch (e) {} showSlots(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'slen'); markFocus(); break;
     case 'stats': showStats(); break;
@@ -3478,13 +3589,14 @@ function lineupAct(a, d) {
 
 // ---------- main menu ----------
 function showMainMenu() {
+  if (game.mode === 'practice') { game.mode = 'quick'; game.prac = null; applyTeams(); }
   if (game.state !== 'title') { setState('title'); resetFaceoff(true); }
   game.mode = 'quick'; game.paused = false;
   const L = LG();
   showMenu('main', `<div class="mwrap"><h1 class="rhl">${L.id}</h1><p class="sub">${L.full} · 3-ON-3</p>
     <div class="mrow lgsel"><button class="mbtn ${L.id === 'RHL' ? 'hot' : ''}" data-act="league" data-v="RHL">RHL · MEN'S</button>
       <button class="mbtn ${L.id === 'RWHL' ? 'hot' : ''}" data-act="league" data-v="RWHL">RWHL · WOMEN'S</button></div>
-    <div class="mlist"><button class="mbtn big" data-act="season">SEASON MODE</button><button class="mbtn big" data-act="quick">QUICK GAME</button>
+    <div class="mlist"><button class="mbtn big" data-act="season">SEASON MODE</button><button class="mbtn big" data-act="quick">QUICK GAME</button><button class="mbtn big" data-act="practice">PRACTICE</button>
       <button class="mbtn" data-act="hits">HITTING: ${HIT_LABEL[game.hitMode]}</button>
       <button class="mbtn" data-act="replays">GOAL REPLAYS: ${game.replays}</button>
       <button class="mbtn" data-act="gfx">GRAPHICS: ${GFX.mode === 'HIGH' ? 'HIGH (SHARP + SHADOWS)' : 'LOW (FASTER)'}</button></div>
@@ -3494,6 +3606,7 @@ function showMainMenu() {
       <tr><td>SPACE</td><td>A / ✕</td><td>Shoot (hold to power up) · Check without the puck (poke check if hitting is off)</td></tr>
       <tr><td>J</td><td>X / □</td><td>Pass · Switch player without the puck</td></tr>
       <tr><td>K</td><td>RT / R2 (or B / ○)</td><td>Turbo (turbo + check = huge hit)</td></tr>
+      <tr><td>L</td><td>Y / △</td><td>Deke: pull the puck to your backhand and back — up close, goalies bite on it</td></tr>
       <tr><td>P</td><td>START</td><td>Pause</td></tr>
     </table>
     <p class="foot" id="padNote">${typeof activePad === 'function' && activePad() ? '🎮 Controller connected' : 'Got a controller? Plug it in (or pair it) and press any button.'}</p>
@@ -4095,8 +4208,10 @@ function updateHUD() {
   setHud('teamA', 'text', TA.id); setHud('teamA', 'background', hex(TA.colors.jersey)); setHud('teamA', 'color', textOn(TA.colors.jersey));
   const c = Math.ceil(game.clock);
   const so = game.state === 'shootout' || (game.state === 'over' && game.soWinner >= 0);
-  setHud('clockT', 'text', so ? 'SO' : `${(c / 60) | 0}:${String(c % 60).padStart(2, '0')}`);
-  setHud('period', 'text', so ? 'SHOOTOUT' : game.overtime ? 'OVERTIME' : PERIOD_NAMES[game.period - 1] + ' PERIOD');
+  const pr = game.mode === 'practice' && game.prac;
+  if (pr) setHud('scoreA', 'text', String(game.prac.saves));            // practice: your goals vs the goalie's saves
+  setHud('clockT', 'text', pr ? 'PRAC' : so ? 'SO' : `${(c / 60) | 0}:${String(c % 60).padStart(2, '0')}`);
+  setHud('period', 'text', pr ? 'GOALS · SAVES' : so ? 'SHOOTOUT' : game.overtime ? 'OVERTIME' : PERIOD_NAMES[game.period - 1] + ' PERIOD');
   const S = game.so, soOn = game.state === 'shootout' && S;
   setHud('soBar', 'display', soOn ? 'flex' : 'none');
   if (soOn) {
@@ -4172,13 +4287,14 @@ function endReplay() {
 const skipReplay = () => { if (game.state === 'replay' && performance.now() - REPLAY.at > 300) REPLAY.skip = true; };
 renderer.domElement.addEventListener('pointerdown', skipReplay);
 document.querySelectorAll('#btns button').forEach(b => b.addEventListener('pointerdown', skipReplay));
+$('newPuck').addEventListener('pointerdown', e => { e.preventDefault(); practiceNewPuck(); });
 
 // ---------------- RENDER SYNC ----------------
 let time = 0;
 function syncSkater(s, dt) {
   if (s.rig) return syncRigSkater(s, dt);
   const m = s.mesh, ud = m.userData;
-  m.position.set(s.x, 0, s.z); m.rotation.y = -s.facing;
+  m.position.set(s.x, 0, s.z); m.rotation.y = -s.facing + (s.dekeT > 0 ? 0.5 * Math.sin(Math.PI * (1 - s.dekeT / DEKE_T)) : 0);
   const sp = Math.hypot(s.vx, s.vz);
   s.anim += dt * (4 + sp * 0.9);
   const swing = s.stun > 0 ? 0 : Math.min(1, sp / 9) * 0.55;
@@ -4217,7 +4333,8 @@ function pickLoco(s, sp, dt) {
 function syncRigSkater(s, dt) {
   const r = s.rig;
   r.root.position.set(s.x, s.flying > 0 ? Math.sin(s.flying / 0.9 * Math.PI) * 0.55 : 0, s.z);
-  r.root.rotation.y = -s.facing;
+  const dq = s.dekeT > 0 ? Math.sin(Math.PI * (1 - s.dekeT / DEKE_T)) : 0;   // deke: hips turn toward the backhand, body drops
+  r.root.rotation.y = -s.facing + 0.5 * dq;
   r.root.updateMatrixWorld();
   const sp = Math.hypot(s.vx, s.vz);
   let lean = 0.15;
@@ -4249,7 +4366,7 @@ function syncRigSkater(s, dt) {
     bt.set(lerp(-0.4 * big + 0.6 * (1 - big), 1.55, u), u < 0.5 ? lerp(1.2 * big, 0.04, u * 2) : lerp(0.04, 0.95 * big, (u - 0.5) * 2), lerp(0.85, 0.05, u));
   }
   if (s.stun > 0) bt.set(0.6, 0.05, 0.9);
-  r.update(dt, lean, '');
+  lean += 0.18 * dq; r.update(dt, lean, '');
   r.setFire(s.fire > 0 ? 0.5 + 0.25 * Math.sin(time * 12) : 0);
   if (s.turboOn && Math.random() < 0.4) spawnP(s.x - Math.cos(s.facing) * 0.4, 0.08, s.z - Math.sin(s.facing) * 0.4, rand(-1, 1), rand(0.5, 2), rand(-1, 1), 0xeaf6ff, rand(0.06, 0.12), 0.35);
 }
@@ -4290,7 +4407,7 @@ function syncRigGender() {
 function syncVisuals(dt) {
   for (const s of allSkaters) syncSkater(s, dt);
   const soShooter = game.state === 'shootout' && game.so ? game.so.shooter : null;   // shootout: everyone else is on the bench
-  for (const s of allSkaters) { const v = !soShooter || s === soShooter; if (s.rig) s.rig.root.visible = v; else s.mesh.visible = v; }
+  for (const s of allSkaters) { const v = !s.benched && (!soShooter || s === soShooter); if (s.rig) s.rig.root.visible = v; else s.mesh.visible = v; }
   document.body.classList.toggle('so', game.state === 'shootout');
   for (const g of goalies) syncGoalie(g, dt);
   puckMesh.position.set(puck.x, CFG.PUCK_VIS_R * 0.25 + 0.005 + (puck.y || 0), puck.z);
@@ -4380,7 +4497,9 @@ function pollPad(dt) {
   } else {
     pad.nav = '';
     pad.x = ax; pad.z = az;
-    pad.act.shoot = b(BTN.A); pad.act.pass = b(BTN.X);
+    pad.act.shoot = b(BTN.A); pad.act.pass = b(BTN.X); pad.act.deke = b(BTN.Y);
+    if (down(BTN.Y)) latch.deke = true;
+    if (down(BTN.LB) && game.mode === 'practice') practiceNewPuck();
     pad.act.turbo = b(BTN.RT) || b(BTN.B) || b(BTN.RB);
     if (down(BTN.A)) { latch.shoot = true; skipReplay(); }
     if (down(BTN.X)) { latch.pass = true; skipReplay(); }
@@ -4414,7 +4533,8 @@ function loop(now) {
       case 'shootout': updateShootout(dt); break;
       case 'play': { let d = dt; if (game.hitStop > 0) { game.hitStop -= dt; d = dt * 0.06; visDt = d; }     // freeze-frame on big hits
         updateLive(d, true); if (game.state === 'play' || game.state === 'goal') recordFrame(d); break; }
-      case 'goal': updateGlide(dt); if (game.stateT < 0.9) recordFrame(dt);
+      case 'goal': updateGlide(dt); if (game.mode === 'practice') { if (game.stateT > 1.5) practiceNewPuck(); break; }
+        if (game.stateT < 0.9) recordFrame(dt);
         if (game.stateT > 2.0 && !startReplay() && game.stateT > 2.6) { if (game.overtime) endGame(); else resetFaceoff(false); } break;
       case 'replay': visDt = dt * stepReplay(dt); break;
       case 'intermission': updateGlide(dt); break;
