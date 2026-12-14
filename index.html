@@ -531,7 +531,21 @@ function makeNet(side) {
   light.position.set(CFG.NET_D + 0.7, 2.5, 0); g.add(light);
   g.position.set(side * CFG.GOAL_X, 0, 0); g.rotation.y = side > 0 ? 0 : Math.PI;
   scene.add(g);
-  return { side, light };
+  const old = g.children.filter(c => c !== light);              // simple net, replaced by assets/net.glb once it loads
+  return { side, light, g, old };
+}
+// Vince's net model (made in Gemini), pre-sized in the build to the game's 4-wide, 1.8-deep goal.
+// Its opening faces +z with the depth along -z; turned so the depth runs along the net group's +x.
+function loadNetModel() {
+  if (!THREE.GLTFLoader) return;
+  gltfGet('assets/net.glb').then(gl => {
+    gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true;
+      if (o.material.name === 'Braided_Nylon_Netting') { o.material.alphaTest = 0.2; o.material.color.setScalar(1.3); } } });   // keeps the netting visible from far away
+    for (const n of nets) {
+      const m = gl.scene.clone(); m.rotation.y = -Math.PI / 2; n.g.add(m);
+      n.old.forEach(c => { c.visible = false; });
+    }
+  }).catch(() => {});                                           // file missing → keep the simple nets
 }
 
 // ---------------- ENTITY MESHES (placeholder art) ----------------
@@ -1992,6 +2006,7 @@ for (const k of ['g1','g2','g3','g4','g5','g6']) RigPlayer[k] = new THREE.Vector
 
 buildRink();
 const nets = [makeNet(1), makeNet(-1)];
+loadNetModel();
 const teams = [[], []];
 for (let t = 0; t < 2; t++) for (let i = 0; i < 3; i++) teams[t].push(new Skater(t, i));
 const allSkaters = [...teams[0], ...teams[1]];
@@ -3089,7 +3104,8 @@ function endGame() {
   showOverlay(`<p class="sub">FINAL${game.soWinner >= 0 ? ' (SHOOTOUT)' : game.overtime ? ' (OT)' : ''}</p>
     <h1 class="${win ? '' : 'lose'}">${win ? 'YOU<br>WIN!' : 'YOU<br>LOSE'}</h1>
     <p class="final">${W.city.toUpperCase()} ${W.name.toUpperCase()} WIN ${Math.max(h, a)}–${Math.min(h, a)}</p>
-    ${boxScore()}<p class="blink">PRESS ENTER / TAP TO PLAY AGAIN</p>`);
+    ${boxScore()}<p class="blink">PRESS ENTER / TAP TO PLAY AGAIN</p>
+    <button class="arrow wideb" data-tomenu="1">MAIN MENU</button>`);
 }
 function togglePause() {
   game.paused = !game.paused;
@@ -3131,14 +3147,14 @@ overlay.addEventListener('pointerdown', e => {
   sfx.init();
   if (game.menu === 'select') {
     const a = e.target.closest('.arrow'), go = e.target.closest('[data-go]'), r = e.target.closest('.row');
-    if (a) selChange(+a.dataset.row, +a.dataset.d);
+    if (e.target.closest('[data-selback]')) showMainMenu();      // checked first: the back button also uses the .arrow style
+    else if (a) selChange(+a.dataset.row, +a.dataset.d);
     else if (go) prepQuickGame();
-    else if (e.target.closest('[data-selback]')) showMainMenu();
     else if (r) { game.selRow = +r.dataset.row; showSelect(); }
     return;
   }
   if (game.menu) return;                          // other menus are driven by their buttons
-  if (game.state === 'over') showSelect();        // quick game: tap to play again
+  if (game.state === 'over') { if (e.target.closest('[data-tomenu]')) { setState('title'); resetFaceoff(true); showMainMenu(); } else showSelect(); }   // quick game: tap to play again
   else if (game.state === 'intermission' && game.stateT > 0.6) nextPeriod();
 });
 
