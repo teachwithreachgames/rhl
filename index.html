@@ -204,6 +204,22 @@
   .star3 .sl{color:#ffd000;font-size:15px;letter-spacing:2px;display:flex;flex-direction:column;align-items:center}.star3 .sl small{color:#9ad3ff;letter-spacing:1px;font-size:10px}
   .sched .rw{color:#3ddc84}.sched .rl{color:#ff6b6b}.sched .ro{color:#ffb347}.sched .rn{color:#ffd000}.sched .rf{color:#fff6}
   .sched .rdg{display:flex;flex-wrap:wrap;gap:6px 18px}.sched .rdg span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.sched .sc{color:#ffd000}
+  body.celeb #hud, body.celeb #touch, body.celeb #msg{display:none!important}
+  #celebBanner{position:absolute;left:0;right:0;top:12%;text-align:center;pointer-events:none;z-index:6;opacity:0;font-style:italic;
+    font-size:clamp(28px,6vw,72px);color:#ffd000;text-shadow:0 4px 0 #b33a00,0 10px 22px #000;line-height:1.05}
+  #celebBanner small{display:block;font-size:.38em;color:#fff;text-shadow:0 2px 6px #000;letter-spacing:2px;font-style:normal}
+  #celebBanner.show{animation:cbIn 3.2s ease-out forwards}
+  #celebBanner.count{top:34%;font-size:clamp(60px,14vw,160px);animation:cbCount .7s ease-out forwards}
+  @keyframes cbIn{0%{opacity:0;transform:scale(1.6)}10%{opacity:1;transform:scale(.96)}18%{transform:scale(1.02)}82%{opacity:1}100%{opacity:0}}
+  @keyframes cbCount{0%{opacity:0;transform:scale(1.8)}20%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:scale(.9)}}
+  #celebFlash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:7}
+  #celebFlash.go{animation:flash .9s ease-out forwards}
+  @keyframes flash{0%{opacity:1}100%{opacity:0}}
+  #celebSkip{position:absolute;right:14px;bottom:12px;font-size:12px;color:#fffc;background:#0b1328b3;padding:6px 12px;border-radius:14px;display:none;pointer-events:none;z-index:6}
+  body.celeb #celebSkip{display:block} body.celebphoto #celebSkip{display:none}
+  .cupphoto{max-width:min(92vw,820px);max-height:62vh;border-radius:4px;box-shadow:0 14px 40px #000c;transform:rotate(-1.2deg);margin:6px auto 10px;display:block}
+  .hphotos{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}.hphotos figure{margin:0;text-align:center;font-size:11px}
+  .hphotos img{width:220px;border-radius:3px;box-shadow:0 6px 16px #000a;display:block;margin-bottom:4px}
   /* ---------- Touch controls ---------- */
   #touch{display:none;position:fixed;inset:0;pointer-events:none;z-index:5}
   body.touch #touch{display:block}
@@ -235,6 +251,7 @@
     <div id="chargeWrap"><div class="label">SHOT POWER</div><div class="meter"><div id="chargeBar"></div></div></div>
   </div>
   <div id="msg"></div>
+  <div id="celebBanner"></div><div id="celebFlash"></div><div id="celebSkip">TAP / ENTER: SKIP TO THE PHOTO</div>
   <div id="pracHint">L DEKE · R NEW PUCK · P PAUSE <button id="newPuck">NEW PUCK</button></div>
   <div id="foHint">PRESS <b>SHOOT</b> THE MOMENT THE PUCK DROPS <small>SPACE · A / ✕</small></div>
   <div id="soBar"></div>
@@ -1849,7 +1866,8 @@ class RigPlayer {
     if (sp && lean) sp.rotateX(lean);
     this.model.updateMatrixWorld(true);
     if (this.goalie && !this.full) this._goalieArms();
-    this._poseStick(stickMode);
+    if (this.cupHands && this._grip) { this._showStick(false); this._poseCup(); }
+    else { if (this._stickHidden) this._showStick(true); this._poseStick(stickMode); }
     if (this.gear) this._poseGear();
   }
   // goalie stance: glove out to the left, blocker low to the right; reach toward the puck on saves
@@ -2015,6 +2033,16 @@ class RigPlayer {
       }
     }
   }
+  _showStick(v) { const st = this.stick; this._stickHidden = !v; if (!st) return; if (st.model) st.model.visible = v; if (st.shaftMesh) st.shaftMesh.visible = v; if (st.isObject3D) st.visible = v; }
+  // celebration: both palms onto the Cup's handles (world points in this.cupHands.l / .r), handles running up the palm
+  _poseCup() {
+    for (let it = 0; it < 2; it++) for (const sd of ['l', 'r']) {
+      const want = RigPlayer.g1.copy(this.cupHands[sd]);
+      const palm = this._palm(sd, RigPlayer.g2), wr = RigPlayer.g3.setFromMatrixPosition(this.bones['hand_' + sd].matrixWorld); want.sub(palm.sub(wr));
+      this._twoBoneIK(this.bones['upperarm_' + sd], this.bones['lowerarm_' + sd], this.bones['hand_' + sd], want);
+      this._alignHand(sd, RigPlayer.g4.set(0, 1, 0));
+    }
+  }
   _twoBoneIK(upper, lower, hand, T) {
     if (!upper || !lower || !hand) return;
     const S = RigPlayer.w1.setFromMatrixPosition(upper.matrixWorld), E = RigPlayer.w2.setFromMatrixPosition(lower.matrixWorld), H = RigPlayer.w3.setFromMatrixPosition(hand.matrixWorld);
@@ -2125,7 +2153,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') { sfx.toggleMute(); return; }
   if (game.menu === 'select') { selectKey(e.code); return; }
   if (game.menu) { if (!e.repeat) menuKey(e.code); return; }
-  if (!e.repeat && ['Space', 'Enter', 'KeyJ'].includes(e.code)) skipReplay();
+  if (!e.repeat && ['Space', 'Enter', 'KeyJ', 'Escape'].includes(e.code)) skipReplay();
   if (!e.repeat && KEYMAP[e.code]) latch[KEYMAP[e.code]] = true;
   if (!e.repeat && e.code === 'KeyR' && game.mode === 'practice') practiceNewPuck();
   if (!e.repeat && e.code === 'KeyC' && !game.menu) { setCam(CAM.mode === 'NHL' ? 'BROADCAST' : 'NHL'); showMsg(CAM.mode === 'NHL' ? 'NHL CAMERA' : 'BROADCAST CAMERA', '', 1); }
@@ -3267,6 +3295,259 @@ overlay.addEventListener('pointerdown', e => {
   else if (game.state === 'intermission' && game.stateT > 0.6) nextPeriod();
 });
 
+// ---------------- REC CUP CELEBRATION ----------------
+// Win the final → your whole team (five skaters + goalie, your colours) comes out, the Cup goes from player to
+// player overhead while they skate laps, then everyone lines up at centre ice for a team photo you can save.
+// The Cup is Vince's Gemini model (assets/trophy.glb); its wooden base stays at centre ice for the photo.
+let CEL = null, TROPHY = null, trophyLoading = null;
+const angLerp = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+function chromeEnv() {                                 // tiny arena-ish reflection map so the silver reads as silver
+  const face = (top, mid, bot, band) => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, top); g.addColorStop(0.5, mid); g.addColorStop(1, bot); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    if (band) { x.fillStyle = '#ffffff'; for (let i = 0; i < 4; i++) x.fillRect(4 + i * 16, 10, 8, 3); } return c; };
+  const side = () => face('#9fb4cc', '#1b2333', '#e8f1fb', true);
+  const t = new THREE.CubeTexture([side(), side(), face('#ffffff', '#ffffff', '#ffffff'), face('#dfe9f5', '#dfe9f5', '#dfe9f5'), side(), side()]);
+  t.needsUpdate = true; return t;
+}
+function makeFallbackCup() {                           // if the model can't load: a simple silver cup
+  const m = new THREE.MeshStandardMaterial({ color: 0xdfe6ee, metalness: 0.9, roughness: 0.25, envMap: chromeEnv() });
+  const cup = new THREE.Group(), bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.12, 0.3, 20), m); bowl.position.y = 0.2; cup.add(bowl);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.12, 0.35, 16), m); stem.position.y = -0.12; cup.add(stem);
+  const base = new THREE.Group(), b = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.32), new THREE.MeshLambertMaterial({ color: 0x5a1e12 })); b.position.y = 0.07; base.add(b);
+  return { cup, base, half: 0.33, baseTop: 0.14, hL: new THREE.Vector3(-0.24, 0.2, 0), hR: new THREE.Vector3(0.24, 0.2, 0) };
+}
+function loadTrophy() {
+  if (TROPHY) return Promise.resolve(TROPHY);
+  if (trophyLoading) return trophyLoading;
+  if (!THREE.GLTFLoader) return Promise.resolve(TROPHY = makeFallbackCup());
+  trophyLoading = gltfGet('assets/trophy.glb').then(gl => {
+    const env = chromeEnv();
+    gl.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; const m = o.material;
+      if (m && m.metalness > 0.5) { m.envMap = env; m.envMapIntensity = 1.1; m.roughness = Math.min(m.roughness, 0.3); m.needsUpdate = true; } } });
+    const cupSc = gl.scene.clone(), baseSc = gl.scene.clone();
+    const ped = cupSc.getObjectByName('Pedestal_Base'); if (ped) ped.parent.remove(ped);
+    const bp = baseSc.getObjectByName('Pedestal_Base'); if (bp) bp.parent.children.slice().forEach(c => { if (c !== bp) c.parent.remove(c); });
+    const bc = new THREE.Box3().setFromObject(cupSc), bb = new THREE.Box3().setFromObject(baseSc);
+    const k = 0.95 / (bc.max.y - bc.min.y), half = 0.95 / 2;
+    const cup = new THREE.Group(), base = new THREE.Group();
+    const cc = bc.getCenter(new THREE.Vector3()); cupSc.scale.setScalar(k); cupSc.position.set(-cc.x * k, -cc.y * k, -cc.z * k); cup.add(cupSc);
+    const bcen = bb.getCenter(new THREE.Vector3()); baseSc.scale.setScalar(k); baseSc.position.set(-bcen.x * k, -bb.min.y * k, -bcen.z * k); base.add(baseSc);
+    cup.updateMatrixWorld(true);
+    const hc = n => { const o = cupSc.getObjectByName(n); return o ? cup.worldToLocal(new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3())) : null; };
+    let hL = hc('Handle_Left'), hR = hc('Handle_Right');
+    if (!hL || !hR) { hL = new THREE.Vector3(-0.17, 0.1, 0); hR = new THREE.Vector3(0.17, 0.1, 0); }
+    if (hL.x > hR.x) [hL, hR] = [hR, hL];
+    return (TROPHY = { cup, base, half, baseTop: (bb.max.y - bb.min.y) * k, hL, hR });
+  }).catch(() => (TROPHY = makeFallbackCup()));
+  return trophyLoading;
+}
+// confetti: one instanced mesh, recycled from the top while the party lasts
+function makeConfetti() {
+  const N = 420, geo = new THREE.PlaneGeometry(0.16, 0.09), mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const im = new THREE.InstancedMesh(geo, mat, N); im.frustumCulled = false; scene.add(im);
+  const P = [], col = new THREE.Color(), kit = TEAM_COLORS[0], pal = [kit.jersey, kit.stripe || 0xffffff, 0xffffff, 0xffd000, kit.helmet || 0x111111];
+  for (let i = 0; i < N; i++) { P.push({ x: rand(-26, 26), y: rand(4, 22), z: rand(-12, 12), vy: rand(1.1, 2.2), sw: rand(0, 6), rx: rand(0, 6), ry: rand(0, 6), sp: rand(2, 6) }); im.setColorAt(i, col.setHex(pick(pal))); }
+  im.instanceColor.needsUpdate = true;
+  return { im, P, on: true, o: new THREE.Object3D() };
+}
+function updateConfetti(C, dt) {
+  const o = C.o;
+  C.P.forEach((p, i) => {
+    p.y -= p.vy * dt; p.sw += dt * 1.7; p.rx += dt * p.sp; p.ry += dt * p.sp * 0.7;
+    if (p.y < 0.02) { if (C.on) { p.y = rand(16, 22); p.x = rand(-26, 26); p.z = rand(-12, 12); } else p.y = 0.02; }
+    o.position.set(p.x + Math.sin(p.sw) * 0.6, p.y, p.z + Math.cos(p.sw * 0.8) * 0.4); o.rotation.set(p.y < 0.03 ? Math.PI / 2 : p.rx, p.ry, 0);
+    o.scale.setScalar(o.position.distanceToSquared(camera.position) < 9 ? 0 : 1); o.updateMatrix();   // none right in front of the lens C.im.setMatrixAt(i, o.matrix);
+  });
+  C.im.instanceMatrix.needsUpdate = true;
+}
+function celebBanner(html, cls = 'show') { const b = $('celebBanner'); b.className = ''; b.innerHTML = html; void b.offsetWidth; b.className = cls; }
+function startCelebration(slotIdx, done) {
+  const slot = SLOTS[slotIdx], S = slot.season, T = slot.team, R = roster(T);
+  sfx.init(); hideOverlay(); game.menu = ''; game.paused = false;
+  game.mode = 'season'; game.defs = [T, T]; game.awayTeam = -1; game.diffIdx = S ? S.diffIdx : 1;
+  freshGameState(); const n = R.skaters.length, pickIdx = a => a.map(i => Math.min(i, n - 1));
+  game.lineup = [pickIdx([0, 1, 2]), pickIdx([3, 4, 5])];
+  applyTeams(); resetPositions();
+  const bodies = [teams[0][0], teams[0][1], teams[0][2], teams[1][0], teams[1][1], teams[1][2]].slice(0, Math.min(6, n));
+  for (const s of allSkaters) Object.assign(s, { benched: !bodies.includes(s), celeb: bodies.includes(s) ? {} : null, stun: 0, flying: 0, checkT: 0, charging: false, charge: 0, turboOn: false, dekeT: 0, fire: 0, swingT: 0, vx: 0, vz: 0 });
+  // carriers: most points this season first (the team MVP gets it first), up to four
+  const pts = s => { const x = S ? seasonTotals(S, s.ri) : {}; return (x.g || 0) + (x.a || 0); };
+  const order = bodies.slice().sort((a, b) => pts(b) - pts(a) || a.ri - b.ri);
+  // start along the bench side, skate out
+  bodies.forEach((s, i) => { s.x = -7 + i * 2.8; s.z = 11.5; s.facing = -Math.PI / 2; });
+  const G = goalies[0]; Object.assign(G, { x: 0, z: 10.5, face: [0, -1], hold: 0, saveAnim: 0, celebHide: false }); goalies[1].celebHide = true; goalies[1].x = 0; goalies[1].z = 400;
+  puck.owner = null; Object.assign(puck, { x: 0, z: 300, vx: 0, vz: 0, y: 0 }); puckMesh.visible = puckHalo.visible = false;
+  game.human = null; game.goalSide = 0;
+  CEL = { slot, slotIdx, done, t: 0, bodies, order, carrier: null, held: false, cupPos: new THREE.Vector3(0, 0, 0), from: null, fromT: 0, carryIdx: -1, phi: 0,
+          camPos: new THREE.Vector3(14, 8, 16), camLook: new THREE.Vector3(0, 1, 0), camCut: true, fov: null, countdown: -1, snap: false, photoDone: false,
+          confetti: makeConfetti(), name: `${T.city} ${T.name}`, season: seasonNo(slot), cup: null };
+  setState('celebrate'); document.body.classList.add('celeb');
+  celebBanner(`REC CUP CHAMPIONS!<small>${esc(CEL.name.toUpperCase())}</small>`);
+  sfx.horn(); setTimeout(() => game.state === 'celebrate' && sfx.horn(), 1900);
+  loadTrophy().then(TR => { if (!CEL || game.state !== 'celebrate') return; CEL.cup = TR; scene.add(TR.cup, TR.base); TR.cup.visible = TR.base.visible = true;
+    TR.base.position.set(0, 0, 0); TR.base.rotation.y = 0; TR.cup.position.set(0, TR.baseTop + TR.half, 0); TR.cup.rotation.set(0, 0, 0); });
+}
+// photo spots: back row standing, front row crouched, goalie front-centre, the Cup on its base in front
+function photoSpots(n) {
+  const back = n >= 6 ? [-3.0, -1.0, 1.0, 3.0] : [-2.3, 0, 2.3], front = [-1.55, 1.55];
+  return back.map(x => ({ x, z: -1.5, pose: null })).concat(front.map(x => ({ x, z: 0.35, pose: 'Crouch_Idle_Loop' }))).slice(0, n);
+}
+function celebSteer(s, tx, tz, maxSp, dt, faceTo) {
+  const dx = tx - s.x, dz = tz - s.z, d = Math.hypot(dx, dz);
+  const want = d > 0.06 ? Math.min(maxSp, d * 2.4) : 0, wx = d > 0.06 ? dx / d * want : 0, wz = d > 0.06 ? dz / d * want : 0;
+  const k = 1 - Math.exp(-3.2 * dt); s.vx += (wx - s.vx) * k; s.vz += (wz - s.vz) * k;
+  s.x += s.vx * dt; s.z += s.vz * dt;
+  const sp = Math.hypot(s.vx, s.vz); s.inputMag = want > 0.6 ? 1 : 0; s.turboOn = false;
+  const f = sp > 0.9 ? Math.atan2(s.vz, s.vx) : faceTo != null ? faceTo : s.facing;
+  s.facing = angLerp(s.facing, f, 1 - Math.exp(-6 * dt));
+}
+const ovalPt = (phi, lane = 0) => ({ x: (13 + lane) * Math.cos(phi), z: (6.2 + lane * 0.5) * Math.sin(phi) });
+const CEL_T = { pickup: 5.2, carry: 3.6, gather: null, photo: null };
+function updateCelebration(dt) {
+  const C = CEL; if (!C) return;
+  C.t += dt; const t = C.t, B = C.bodies, n = B.length, G = goalies[0], TR = C.cup, portrait = camera.aspect < 1;
+  updateConfetti(C.confetti, dt);
+  const carries = Math.min(4, C.order.length), carryEnd = CEL_T.pickup + 0.5 + carries * CEL_T.carry;
+  const gatherT = carryEnd, photoT = gatherT + 3.2;
+  const spots = photoSpots(n);
+  if (t < CEL_T.pickup) {
+    // skate out and circle centre ice; the first carrier heads for the Cup
+    B.forEach((s, i) => {
+      if (s === C.order[0] && t > 2.8) return celebSteer(s, 0, 1.15, 6, dt, -Math.PI / 2);
+      const a = t * 0.55 + i / n * Math.PI * 2; celebSteer(s, Math.cos(a) * 6.5, Math.sin(a) * 4.5, 7.5, dt);
+    });
+    G.x = lerp(G.x, -3.5, 1 - Math.exp(-1.2 * dt)); G.z = lerp(G.z, -2.5, 1 - Math.exp(-1.2 * dt)); G.face = [Math.cos(t), Math.sin(t)];
+    const a = 0.7 + t * 0.16; C.camPos.set(Math.cos(a) * 17, 7.5, Math.sin(a) * 12 + 3); C.camLook.set(0, 1, 0);
+  } else if (t < carryEnd) {
+    // the Cup goes round: carrier skates the oval with it overhead, everyone follows; hand-offs every few seconds
+    const ci = Math.min(carries - 1, Math.floor((t - CEL_T.pickup - 0.5) / CEL_T.carry)), carrier = C.order[Math.max(0, ci)];
+    if (ci !== C.carryIdx) {
+      if (C.carryIdx < 0) { C.phi = Math.atan2(carrier.z / 6.2, carrier.x / 13) || Math.PI / 2; }
+      C.from = TR ? TR.cup.position.clone() : null; C.fromT = 0; C.carryIdx = ci; C.carrier = carrier;
+      if (ci > 0) celebBanner(`#${carrier.num} ${esc(carrier.last.toUpperCase())}<small>RAISES THE REC CUP</small>`); else celebBanner(`#${carrier.num} ${esc(carrier.last.toUpperCase())}<small>LIFTS THE REC CUP!</small>`);
+    }
+    C.phi += dt * 0.42;
+    const lead = ovalPt(C.phi); celebSteer(carrier, lead.x, lead.z, 7, dt);
+    const others = C.order.filter(s => s !== carrier);
+    others.forEach((s, j) => { const p = ovalPt(C.phi - 0.34 * (j + 1), (j % 2 ? 1.3 : -1.3)); celebSteer(s, p.x, p.z, 8.5, dt); });
+    // the next carrier skates up alongside just before the hand-off
+    const nxt = C.order[ci + 1], untilNext = CEL_T.pickup + 0.5 + (ci + 1) * CEL_T.carry - t;
+    if (nxt && untilNext < 1.1) { const p = ovalPt(C.phi - 0.16, 1.0); celebSteer(nxt, p.x, p.z, 9, dt); }
+    G.x = lerp(G.x, 0, 1 - Math.exp(-1 * dt)); G.z = lerp(G.z, -1.5, 1 - Math.exp(-1 * dt)); G.face = [carrier.x - G.x, carrier.z - G.z];
+    C.camPos.set(carrier.x * 0.22, portrait ? 9 : 6.8, carrier.z * 0.22 + (portrait ? 3 : 0)); C.camLook.set(carrier.x, 1.5, carrier.z);
+    holdCup(carrier, dt);
+  } else if (t < photoT) {
+    // line up for the photo; the last carrier sets the Cup on its base
+    if (!C.gathering) { C.gathering = true; celebBanner('TEAM PHOTO!'); }
+    B.forEach((s, i) => { const sp = spots[i]; celebSteer(s, sp.x, sp.z, 6, dt, Math.PI / 2); });
+    G.x = lerp(G.x, 0, 1 - Math.exp(-2 * dt)); G.z = lerp(G.z, 0.0, 1 - Math.exp(-2 * dt)); G.face = [0, 1];
+    if (TR) { if (t - gatherT < 1.4 && C.carrier) holdCup(C.carrier, dt); else placeCup(dt); }
+    photoCam(portrait);
+  } else {
+    // freeze into position, count down, flash
+    B.forEach((s, i) => { const sp = spots[i]; celebSteer(s, sp.x, sp.z, 4, dt, Math.PI / 2); if (Math.hypot(s.vx, s.vz) < 0.6) s.celeb.pose = sp.pose; });
+    G.x = 0; G.z = 0.0; G.face = [0, 1];
+    if (TR) placeCup(dt);
+    photoCam(portrait);
+    const k = Math.floor((t - photoT) / 0.75);
+    if (k !== C.countdown && k < 3) { C.countdown = k; celebBanner(String(3 - k), 'count'); sfx.tone && sfx.tone(660, 0.12, 'square', 0.05); }
+    if (k >= 3 && !C.snap && !C.photoDone) { C.snap = true; C.confetti.on = false; }
+  }
+}
+function photoCam(portrait) { CEL.camPos.set(0, portrait ? 2.5 : 2.05, portrait ? 9.8 : 6.4); CEL.camLook.set(0, 0.95, -0.5); CEL.fov = portrait ? 50 : 40; }
+function holdCup(s, dt) {
+  const TR = CEL.cup; if (!TR) return;
+  const f = s.facing, up = 2.02 + Math.sin(CEL.t * 5) * 0.05, fx = Math.cos(f), fz = Math.sin(f);
+  const target = new THREE.Vector3(s.x + fx * 0.14, up, s.z + fz * 0.14);
+  CEL.fromT = Math.min(1, CEL.fromT + dt / 0.55);
+  const k = CEL.from ? CEL.fromT * CEL.fromT * (3 - 2 * CEL.fromT) : 1;
+  TR.cup.position.copy(CEL.from ? CEL.from.clone().lerp(target, k) : target);
+  TR.cup.rotation.set(0, -f - Math.PI / 2, Math.sin(CEL.t * 3.2) * 0.08);
+  TR.cup.updateMatrixWorld(true);
+  if (k > 0.6) s.celeb.hands = { l: TR.cup.localToWorld(TR.hL.clone()), r: TR.cup.localToWorld(TR.hR.clone()) };
+  for (const o of CEL.bodies) if (o !== s && o.celeb) o.celeb.hands = null;
+}
+function placeCup(dt) {
+  const TR = CEL.cup; if (!TR) return;
+  for (const o of CEL.bodies) o.celeb.hands = null;
+  const want = new THREE.Vector3(0, TR.baseTop + TR.half, 1.45); TR.base.position.lerp(new THREE.Vector3(0, 0, 1.45), 1 - Math.exp(-6 * dt));
+  TR.cup.position.lerp(want, 1 - Math.exp(-4 * dt)); TR.cup.rotation.set(0, angLerp(TR.cup.rotation.y, 0, 1 - Math.exp(-4 * dt)), 0);
+}
+function celebSyncRig(s, dt) {
+  const r = s.rig, C = s.celeb;
+  r.root.position.set(s.x, 0, s.z); r.root.rotation.y = -s.facing; r.root.updateMatrixWorld();
+  const sp = Math.hypot(s.vx, s.vz); let lean;
+  if (C.pose) { r.playFull(C.pose, { fade: 0.35 }); lean = 0; }
+  else { const loco = pickLoco(s, sp, dt); r.playLayers(loco, 'Pistol_Aim_Down', loco === 'Idle_Loop' ? 1 : clamp(sp / 7.8, 0.4, 0.92)); lean = loco === 'Idle_Loop' ? 0.12 : 0.22; }
+  r.cupHands = C.hands || null; if (C.hands) lean = -0.3;                    // stand tall with the Cup overhead
+  r.bladeTarget.set(1.15, 0.03, 0.45);
+  r.update(dt, lean, ''); r.setFire(0);
+}
+function celebSkip() {
+  const C = CEL; if (!C || C.snap || C.photoDone) return;
+  const carries = Math.min(4, C.order.length), photoT = CEL_T.pickup + 0.5 + carries * CEL_T.carry + 3.2;
+  if (C.t >= photoT - 0.3) return;
+  C.t = photoT - 0.2; C.camCut = true; C.gathering = true;
+  const spots = photoSpots(C.bodies.length);
+  C.bodies.forEach((s, i) => Object.assign(s, { x: spots[i].x, z: spots[i].z, vx: 0, vz: 0, facing: Math.PI / 2 }));
+  if (C.cup) { C.cup.base.position.set(0, 0, 1.45); C.cup.cup.position.set(0, C.cup.baseTop + C.cup.half, 1.45); C.cup.cup.rotation.set(0, 0, 0); }
+  for (const o of C.bodies) o.celeb.hands = null;
+}
+// ---- the photo ----
+const photoKey = (slot, n) => `${LG().key}_photo_${slot.pid}_${n}`;
+function takeCupPhoto() {
+  const C = CEL; C.snap = false; C.photoDone = true;
+  let shot = null; try { shot = renderer.domElement.toDataURL('image/jpeg', 0.92); } catch (e) {}
+  $('celebFlash').className = ''; void $('celebFlash').offsetWidth; $('celebFlash').className = 'go';
+  sfx.tone && sfx.tone(1200, 0.05, 'square', 0.06);
+  // tall phone screens: crop to the team (around where the camera is looking)
+  const v = C.camLook.clone().project(camera), cropY = (1 - (v.y + 1) / 2);
+  const img = new Image();
+  img.onload = () => {
+    let sx = 0, sy = 0, sw = img.width, sh = img.height;
+    if (sh > sw * 0.9) { sh = Math.round(sw * 0.9); sy = Math.round(clamp(cropY * img.height - sh * 0.55, 0, img.height - sh)); }
+    // a printed photo: white border, caption underneath
+    const W = 1280, pad = 34, iw = W - pad * 2, ih = Math.round(iw * sh / sw), cap = 150, H = pad + ih + cap;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
+    x.fillStyle = '#fbfaf6'; x.fillRect(0, 0, W, H); x.drawImage(img, sx, sy, sw, sh, pad, pad, iw, ih);
+    x.fillStyle = '#1b2333'; x.textAlign = 'center';
+    x.font = 'bold 46px Bungee, Impact, sans-serif'; x.fillText(C.name.toUpperCase(), W / 2, pad + ih + 62);
+    x.font = 'bold 28px system-ui, sans-serif'; x.fillStyle = '#b8860b';
+    x.fillText(`${LG().id} REC CUP CHAMPIONS · SEASON ${C.season}`, W / 2, pad + ih + 110);
+    const full = cv.toDataURL('image/jpeg', 0.9);
+    const th = document.createElement('canvas'); th.width = 520; th.height = Math.round(520 * H / W); th.getContext('2d').drawImage(cv, 0, 0, th.width, th.height);
+    const slot = C.slot; if (!slot.pid) { slot.pid = Math.random().toString(36).slice(2, 10); saveSlots(); }
+    try { localStorage.setItem(photoKey(slot, C.season), th.toDataURL('image/jpeg', 0.78)); } catch (e) {}
+    C.photo = full;
+    setTimeout(() => showCupPhoto(), 650);
+  };
+  if (shot) img.src = shot; else setTimeout(() => showCupPhoto(), 650);
+}
+function showCupPhoto() {
+  const C = CEL; if (!C) return;
+  document.body.classList.add('celebphoto');
+  showMenu('photo', `<div class="mwrap"><h1 class="mt">REC CUP CHAMPIONS</h1>
+    ${C.photo ? `<img class="cupphoto" src="${C.photo}" alt="Team photo with the Rec Cup">` : '<p class="foot">(The photo could not be captured on this device.)</p>'}
+    <div class="mrow">${C.photo ? '<button class="mbtn hot" data-act="savePhoto">SAVE PHOTO</button>' : ''}<button class="mbtn" data-act="celebDone">CONTINUE</button></div>
+    <p class="foot">A copy is kept in TEAM HISTORY.</p></div>`);
+}
+function savePhoto() {
+  const C = CEL; if (!C || !C.photo) return;
+  const a = document.createElement('a'); a.href = C.photo; a.download = `${C.name.replace(/[^a-z0-9]+/gi, '_')}_Rec_Cup_Season_${C.season}.jpg`;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function endCelebration() {
+  const C = CEL; if (!C) return; CEL = null;
+  scene.remove(C.confetti.im); C.confetti.im.geometry.dispose();
+  if (C.cup) { C.cup.cup.visible = C.cup.base.visible = false; }
+  for (const s of allSkaters) { s.celeb = null; s.benched = false; if (s.rig) s.rig.cupHands = null; }
+  for (const g of goalies) g.celebHide = false;
+  puckMesh.visible = puckHalo.visible = true;
+  document.body.classList.remove('celeb', 'celebphoto'); $('celebBanner').className = '';
+  game.state = 'over'; setState('title'); resetFaceoff(true);
+  if (C.done) C.done();
+}
+
 // ---------------- PRACTICE ----------------
 // You (plus two linemates if you like) against one goalie: no clock, no opponents, the puck comes right back
 // after a goal, a save that's covered up, or R / LB. Uses the quick-game team picks and difficulty.
@@ -3511,7 +3792,7 @@ function importCode(code) {
   if (!obj.boost || typeof obj.boost !== 'object') delete obj.boost;
   else for (const id of Object.keys(obj.boost)) { const b = obj.boost[id]; if (!b || typeof b !== 'object') { delete obj.boost[id]; continue; }
     for (const f of Object.keys(b)) { if (!TEAM_KEYS.includes(f)) delete b[f]; else b[f] = Math.max(0, Math.min(9, b[f] | 0)); } }
-  delete obj.next;
+  delete obj.next; delete obj.pid;
   return obj;
 }
 
@@ -3545,6 +3826,9 @@ function menuAct(a, d) {
     case 'replays': game.replays = game.replays === 'ON' ? 'OFF' : 'ON'; try { localStorage.setItem('rhl_replays', game.replays); } catch (e) {} showMainMenu(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'replays'); markFocus(); break;
     case 'quick': showSelect(); break;
     case 'practice': showPracticeMenu(); break;
+    case 'savePhoto': savePhoto(); break;
+    case 'celebDone': endCelebration(); break;
+    case 'celebrate': startCelebration(RHL.slot, () => showHub(RHL.slot)); break;
     case 'prTeam': case 'prGoalie': case 'prLevel': case 'prMates': practiceAct(a); break;
     case 'prGo': startPractice(); break;
     case 'season': RHL.confirmDel = -1; showSlots(); break;
@@ -3555,7 +3839,8 @@ function menuAct(a, d) {
     case 'schTab': RHL.sch = d.v; showSchedule(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'schTab' && b.dataset.v === d.v); markFocus(); break;
     case 'sdiff': RHL.diffIdx = (RHL.diffIdx + 1) % DIFF_NAMES.length; showSlots(); break;
     case 'create': case 'edit': openEditor(i); break;
-    case 'del': if (RHL.confirmDel === i) { SLOTS[i] = null; saveSlots(); RHL.confirmDel = -1; } else RHL.confirmDel = i; showSlots(); break;
+    case 'del': if (RHL.confirmDel === i) { const old = SLOTS[i]; if (old && old.pid) try { Object.keys(localStorage).filter(k => k.startsWith(`${LG().key}_photo_${old.pid}_`)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+      SLOTS[i] = null; saveSlots(); RHL.confirmDel = -1; } else RHL.confirmDel = i; showSlots(); break;
     case 'code': showCode(i); break;
     case 'copy': { const ta = $('codeBox'); ta.select(); try { navigator.clipboard.writeText(ta.value); } catch (e) { try { document.execCommand('copy'); } catch (e2) {} } $('codeMsg').textContent = 'Copied! Paste it somewhere safe.'; break; }
     case 'import': showImport(); break;
@@ -4104,6 +4389,7 @@ function seasonEndGame() {     // from endGame() when a season game finishes
 }
 function showPostgame(res, simmed) {
   const slot = SLOTS[RHL.slot], S = slot.season, O = teamByKey(slot, res.opp), T = slot.team;
+  if (S && S.phase === 'done' && S.champ === 'YOU' && !S.celebrated) { S.celebrated = true; saveSlots(); startCelebration(RHL.slot, () => showPostgame(res, simmed)); return; }
   if (game.state !== 'title') { setState('title'); resetFaceoff(true); }
   let extra = '';
   if (S.phase === 'done') extra = S.champ === 'YOU' ? '<p class="final">🏆 REC CUP CHAMPIONS! 🏆</p>' : `<p class="final">Season over — ${esc(teamByKey(slot, S.champ).city)} won the Rec Cup.</p>`;
@@ -4136,6 +4422,7 @@ function showHub(i) {
     next = `<div class="next"><span class="lbl">SEASON COMPLETE</span>${logoSVG(C, 64)}
       <b>${S.champ === 'YOU' ? '🏆 YOU WON THE REC CUP! 🏆' : esc(C.city) + ' ' + esc(C.name) + ' won the Rec Cup'}</b>
       <small>You finished ${ord(S.finish || st.indexOf('YOU') + 1)} in the regular season.</small>
+      ${S.champ === 'YOU' ? '<div class="mrow"><button class="mbtn hot" data-act="celebrate">🏆 WATCH CELEBRATION</button></div>' : ''}
       <small>Your roster and upgrades come with you${S.upg ? `, plus your ${S.upg} unspent upgrade point${S.upg === 1 ? '' : 's'}` : ''}. This season goes into your team history.</small>
       <div class="mrow"><button class="mbtn" data-act="nxDiff">NEXT SEASON: ${DIFF_NAMES[(slot.next || { diff: S.diffIdx }).diff]}</button>
         <button class="mbtn" data-act="nxLen">${(slot.next || { len: S.len || 6 }).len} GAMES</button>
@@ -4196,6 +4483,8 @@ function showHistory() {
     <div class="lbl">PAST SEASONS</div>
     ${rows ? `<div class="tblwrap"><table class="tbl"><tr><th>SEASON</th><th>GAMES</th><th>RECORD</th><th>PTS</th><th>GF-GA</th><th>FINISH</th><th style="text-align:left">PLAYOFFS</th><th style="text-align:left">TOP PLAYER · AWARDS</th></tr>${rows}</table></div>`
       : '<p class="foot">Finished seasons show up here once you start the next one.</p>'}
+    ${(() => { const ph = []; if (slot.pid) for (let k = 1; k <= H.length + 1; k++) { let d = null; try { d = localStorage.getItem(photoKey(slot, k)); } catch (e) {} if (d) ph.push(`<figure><img src="${d}" alt="Season ${k} team photo"><figcaption>SEASON ${k}</figcaption></figure>`); }
+      return ph.length ? `<div class="lbl">REC CUP PHOTOS</div><div class="hphotos">${ph.join('')}</div>` : ''; })()}
     <div class="lbl">CAREER STATS${live ? ' (INCLUDING THIS SEASON)' : ''}</div>
     <div class="tblwrap"><table class="tbl"><tr><th>#</th><th style="text-align:left">PLAYER</th><th>POS</th><th>GP</th><th>G</th><th>A</th><th>PTS</th><th>SHOTS</th><th>HITS</th></tr>${sk}
       <tr><td>${R.goalie.num}</td><td style="text-align:left">${esc(R.goalie.first)} ${esc(R.goalie.last)}</td><td>G</td><td>${g.gp || 0}</td><td colspan="5">${g.w || 0}-${g.l || 0} · SV% ${fmtSv(g)}</td></tr></table></div>
@@ -4430,7 +4719,7 @@ function endReplay() {
   document.body.classList.remove('replaying');
   if (game.overtime) endGame(); else resetFaceoff(false);
 }
-const skipReplay = () => { if (game.state === 'replay' && performance.now() - REPLAY.at > 300) REPLAY.skip = true; };
+const skipReplay = () => { if (game.state === 'celebrate') return celebSkip(); if (game.state === 'replay' && performance.now() - REPLAY.at > 300) REPLAY.skip = true; };
 renderer.domElement.addEventListener('pointerdown', skipReplay);
 document.querySelectorAll('#btns button').forEach(b => b.addEventListener('pointerdown', skipReplay));
 $('newPuck').addEventListener('pointerdown', e => { e.preventDefault(); practiceNewPuck(); });
@@ -4478,6 +4767,7 @@ function pickLoco(s, sp, dt) {
 }
 function syncRigSkater(s, dt) {
   const r = s.rig;
+  if (s.celeb) return celebSyncRig(s, dt);
   r.root.position.set(s.x, s.flying > 0 ? Math.sin(s.flying / 0.9 * Math.PI) * 0.55 : 0, s.z);
   const dq = s.dekeT > 0 ? Math.sin(Math.PI * (1 - s.dekeT / DEKE_T)) : 0;   // deke: hips turn toward the backhand, body drops
   r.root.rotation.y = -s.facing + 0.5 * dq;
@@ -4555,10 +4845,10 @@ function syncVisuals(dt) {
   const soShooter = game.state === 'shootout' && game.so ? game.so.shooter : null;   // shootout: everyone else is on the bench
   for (const s of allSkaters) { const v = !s.benched && (!soShooter || s === soShooter); if (s.rig) s.rig.root.visible = v; else s.mesh.visible = v; }
   document.body.classList.toggle('so', game.state === 'shootout');
-  for (const g of goalies) syncGoalie(g, dt);
+  for (const g of goalies) { syncGoalie(g, dt); if (g.celebHide) { if (g.rig) g.rig.root.visible = false; g.mesh.visible = false; } }
   puckMesh.position.set(puck.x, CFG.PUCK_VIS_R * 0.25 + 0.005 + (puck.y || 0), puck.z);
   puckHalo.position.set(puck.x, 0.012, puck.z); puckHalo.scale.setScalar(1 + Math.min(1, (puck.y || 0) * 0.6)); puckHalo.material.opacity = 0.16 / (1 + (puck.y || 0));
-  const h = game.human, showH = h && !['title', 'over', 'replay'].includes(game.state) && !(game.state === 'shootout' && (!game.so || h !== game.so.shooter));
+  const h = game.human, showH = h && !['title', 'over', 'replay', 'celebrate'].includes(game.state) && !(game.state === 'shootout' && (!game.so || h !== game.so.shooter));
   humanRing.visible = humanArrow.visible = !!showH;
   if (showH) {
     humanRing.position.set(h.x, 0.04, h.z);
@@ -4580,6 +4870,12 @@ function syncVisuals(dt) {
 const camPos = new THREE.Vector3(0, 17, 22), camLook = new THREE.Vector3(0, 0, 0);
 function updateCamera(dt) {
   const portrait = camera.aspect < 1, baseFov = portrait ? 62 : 45;
+  if (game.state === 'celebrate' && CEL) {
+    const k = CEL.camCut ? 1 : 1 - Math.exp(-2.2 * dt); CEL.camCut = false;
+    camPos.lerp(CEL.camPos, k); camLook.lerp(CEL.camLook, k);
+    const fov = CEL.fov || baseFov; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, k); camera.updateProjectionMatrix(); }
+    camera.position.copy(camPos); camera.lookAt(camLook); return;
+  }
   if (game.state === 'replay') {          // low broadcast angle from the corner of the net that got scored on
     const side = REPLAY.side || 1, k = REPLAY.cut ? 1 : 1 - Math.exp(-5 * dt); REPLAY.cut = false;
     const px = puck.x, pz = puck.z, near = clamp(1 - Math.abs(side * CFG.GOAL_X - px) / 30, 0, 1);
@@ -4701,12 +4997,14 @@ function loop(now) {
       case 'replay': visDt = dt * stepReplay(dt); break;
       case 'intermission': updateGlide(dt); break;
       case 'over': updateGlide(dt); break;
+      case 'celebrate': updateCelebration(dt); break;
     }
     updateParticles(dt); updateMsg(dt); updateNameBar(dt);
   }
   syncVisuals(visDt); updateCamera(dt); updateHUD();
   for (const n of ACTS) latch[n] = false;
   if (game.menu === 'editor' && PV.r) updatePreview(dt); else renderer.render(scene, camera);
+  if (CEL && CEL.snap) takeCupPhoto();                   // read the frame straight after it's drawn
 }
 
 onResize();
