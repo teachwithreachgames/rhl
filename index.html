@@ -430,6 +430,15 @@ scene.add(sun);
 
 // ---- graphics quality: HIGH (sharp, shadows) or LOW (faster: Chromebooks / older laptops). Saved; weak devices start on LOW ----
 const GFX = { mode: 'HIGH' };
+// camera: BROADCAST = side-on (the original) · NHL = end-to-end behind your team, which always attacks up the screen
+const CAM = { mode: (() => { try { return localStorage.getItem('rhl_cam') === 'NHL' ? 'NHL' : 'BROADCAST'; } catch (e) { return 'BROADCAST'; } })(), atk: 0 };
+const CAM_NAMES = { BROADCAST: 'BROADCAST (SIDE)', NHL: 'NHL (END TO END)' };
+const nhlCam = () => CAM.mode === 'NHL' && game.state !== 'title' && game.state !== 'replay';
+const NEAR_SIDE = [];                          // glass + crowd on the near side: only shown with the NHL camera
+function setCam(mode) {
+  CAM.mode = mode; CAM.atk = 0; try { localStorage.setItem('rhl_cam', mode); } catch (e) {}
+  for (const m of NEAR_SIDE) m.visible = mode === 'NHL';
+}
 try { const v = localStorage.getItem('rhl_gfx'); GFX.mode = v === 'LOW' || v === 'HIGH' ? v
   : ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)) ? 'LOW' : 'HIGH'; } catch (e) {}
 const gfxRatio = () => GFX.mode === 'HIGH' ? Math.min(2, window.devicePixelRatio || 1) : 0.8;
@@ -509,7 +518,8 @@ function buildRink() {
     add(len + 0.02, 1.0, 0.3, 0.5, boardMat).receiveShadow = true;
     add(len + 0.02, 0.22, 0.32, 0.11, kickMat);
     add(len + 0.04, 0.08, 0.36, 1.03, capMat);
-    if (mz < CFG.HZ - 1) add(len, 1.8, 0.04, 1.97, glassMat);   // no glass on the camera side
+    if (mz < CFG.HZ - 1) add(len, 1.8, 0.04, 1.97, glassMat);   // no glass on the broadcast camera's side…
+    else { const gm = add(len, 1.8, 0.04, 1.97, glassMat); gm.visible = CAM.mode === 'NHL'; NEAR_SIDE.push(gm); }   // …except for the NHL camera
     scene.add(grp);
   }
 
@@ -523,11 +533,12 @@ function buildRink() {
     const t = ctex.clone(); t.needsUpdate = true; t.repeat.set(w / 14, 2);
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 26), new THREE.MeshBasicMaterial({ map: t }));
-    m.position.set(0, 10, 0); m.rotation.x = rx; g.add(m); scene.add(g);
+    m.position.set(0, 10, 0); m.rotation.x = rx; g.add(m); scene.add(g); return g;
   };
   stand(120, -0.6, 0, 0, -26);
   stand(60, -0.6, Math.PI / 2, -44, 0);
   stand(60, -0.6, -Math.PI / 2, 44, 0);
+  const near = stand(120, -0.6, Math.PI, 0, 26); near.visible = CAM.mode === 'NHL'; NEAR_SIDE.push(near);
 }
 
 let _glowTex = null;
@@ -2103,6 +2114,7 @@ function readMove() {
   x += stick.x; z += stick.z;
   if (typeof pad !== 'undefined') { x += pad.x; z += pad.z; }
   const m = Math.hypot(x, z); if (m > 1) { x /= m; z /= m; }
+  if (nhlCam() && CAM.atk) return { x: -z * CAM.atk, z: x * CAM.atk };   // NHL camera looks along the rink
   return { x, z };
 }
 addEventListener('keydown', e => {
@@ -2116,6 +2128,7 @@ addEventListener('keydown', e => {
   if (!e.repeat && ['Space', 'Enter', 'KeyJ'].includes(e.code)) skipReplay();
   if (!e.repeat && KEYMAP[e.code]) latch[KEYMAP[e.code]] = true;
   if (!e.repeat && e.code === 'KeyR' && game.mode === 'practice') practiceNewPuck();
+  if (!e.repeat && e.code === 'KeyC' && !game.menu) { setCam(CAM.mode === 'NHL' ? 'BROADCAST' : 'NHL'); showMsg(CAM.mode === 'NHL' ? 'NHL CAMERA' : 'BROADCAST CAMERA', '', 1); }
   keys[e.code] = true;
   if (e.code === 'Enter' && game.state === 'over' && game.mode === 'quick') showSelect();
   if (e.code === 'Enter' && game.state === 'intermission' && game.stateT > 0.6) nextPeriod();
@@ -3204,6 +3217,7 @@ function togglePause() {
   const P = game.mode === 'practice' && game.prac, sh = game.shots[0];
   if (game.paused) showMenu('pause', `<div class="mwrap"><h1>${P ? 'PRACTICE' : 'PAUSED'}</h1>${P ? `<p class="final">${game.score[0]} GOALS ON ${sh} SHOTS${sh ? ` (${Math.round(game.score[0] / sh * 100)}%)` : ''} · ${P.dekes} OFF A DEKE</p>` : ''}<div class="mlist">
       <button class="mbtn big" data-act="resume" data-back="1">RESUME</button>
+      <button class="mbtn" data-act="cam">CAMERA: ${CAM_NAMES[CAM.mode]}</button>
       <button class="mbtn big" data-act="quit">${game.mode === 'season' ? 'QUIT GAME (NO RESULT)' : 'QUIT TO MENU'}</button></div>
       <p class="foot">P or ESC to resume</p></div>`);
   else { game.menu = ''; hideOverlay(); }
@@ -3526,6 +3540,7 @@ function menuAct(a, d) {
     case 'main': showMainMenu(); break;
     case 'league': setLeague(d.v); showMainMenu(); RHL.focus = d.v === 'RWHL' ? 1 : 0; markFocus(); break;
     case 'hits': { const o = ['FULL', 'LIGHT', 'OFF']; game.hitMode = o[(o.indexOf(game.hitMode) + 1) % 3]; try { localStorage.setItem('rhl_hits', game.hitMode); } catch (e) {} showMainMenu(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'hits'); markFocus(); break; }
+    case 'cam': setCam(CAM.mode === 'NHL' ? 'BROADCAST' : 'NHL'); if (game.menu === 'pause') { game.paused = false; togglePause(); } else showMainMenu(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'cam'); markFocus(); break;
     case 'gfx': GFX.mode = GFX.mode === 'HIGH' ? 'LOW' : 'HIGH'; try { localStorage.setItem('rhl_gfx', GFX.mode); } catch (e) {} applyGraphics(); showMainMenu(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'gfx'); markFocus(); break;
     case 'replays': game.replays = game.replays === 'ON' ? 'OFF' : 'ON'; try { localStorage.setItem('rhl_replays', game.replays); } catch (e) {} showMainMenu(); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'replays'); markFocus(); break;
     case 'quick': showSelect(); break;
@@ -3610,6 +3625,7 @@ function showMainMenu() {
     <div class="mlist"><button class="mbtn big" data-act="season">SEASON MODE</button><button class="mbtn big" data-act="quick">QUICK GAME</button><button class="mbtn big" data-act="practice">PRACTICE</button>
       <button class="mbtn" data-act="hits">HITTING: ${HIT_LABEL[game.hitMode]}</button>
       <button class="mbtn" data-act="replays">GOAL REPLAYS: ${game.replays}</button>
+      <button class="mbtn" data-act="cam">CAMERA: ${CAM_NAMES[CAM.mode]}</button>
       <button class="mbtn" data-act="gfx">GRAPHICS: ${GFX.mode === 'HIGH' ? 'HIGH (SHARP + SHADOWS)' : 'LOW (FASTER)'}</button></div>
     <table class="controls">
       <tr><th>KEYBOARD</th><th>CONTROLLER</th><th></th></tr>
@@ -3617,6 +3633,7 @@ function showMainMenu() {
       <tr><td>SPACE</td><td>A / ✕</td><td>Shoot (hold to power up) · Check without the puck (poke check if hitting is off)</td></tr>
       <tr><td>J</td><td>X / □</td><td>Pass · Switch player without the puck</td></tr>
       <tr><td>K</td><td>RT / R2 (or B / ○)</td><td>Turbo (turbo + check = huge hit)</td></tr>
+      <tr><td>C</td><td>pause menu</td><td>Switch camera: broadcast (side) or NHL (end to end — you always attack up)</td></tr>
       <tr><td>L</td><td>Y / △</td><td>Deke: pull the puck to your backhand and back — up close, goalies bite on it</td></tr>
       <tr><td>P</td><td>START</td><td>Pause</td></tr>
     </table>
@@ -4575,6 +4592,22 @@ function updateCamera(dt) {
   camLook.y = 0;
   if (camera.fov !== baseFov) { camera.fov = baseFov; camera.updateProjectionMatrix(); }
   const focus = puck.owner && !puck.owner.isGoalie ? puck.owner : puck;
+  if (nhlCam()) {
+    // behind the team you control (in a shootout: behind whoever is shooting), looking up the ice
+    const t = game.state === 'shootout' && game.so ? (game.so.turn || 0) : 0, atk = atkDir(t);
+    const fx = clamp(focus.x, -CFG.HX + 4, CFG.HX - 4), fz = clamp(focus.z, -CFG.HZ, CFG.HZ);
+    const back = portrait ? 19 : 15, up = portrait ? 21 : 15.5;
+    const tx = clamp(fx - atk * back, -CFG.HX - 12, CFG.HX + 12), ty = up, tz = fz * (portrait ? 0.15 : 0.35);
+    const lx = fx + atk * (portrait ? 5 : 4.5), lz = fz * 0.5;
+    const cut = CAM.atk !== atk; CAM.atk = atk;                 // ends switched (new period): cut instead of swinging over the ice
+    const k = cut ? 1 : 1 - Math.exp(-4 * dt);
+    camPos.x = lerp(camPos.x, tx, k); camPos.y = lerp(camPos.y, ty, k); camPos.z = lerp(camPos.z, tz, k);
+    camLook.x = lerp(camLook.x, lx, k); camLook.z = lerp(camLook.z, lz, k);
+    game.shake *= Math.exp(-6 * dt); const sh = game.shake * 0.6;
+    camera.position.set(camPos.x + rand(-sh, sh), camPos.y + rand(-sh, sh), camPos.z + rand(-sh, sh));
+    camera.lookAt(camLook); return;
+  }
+  if (CAM.atk) { CAM.atk = 0; camPos.set(focus.x * 0.9, portrait ? 30 : 17, portrait ? 26 : 22); camLook.set(focus.x, 0, 0); }   // back to broadcast: cut
   const fx = clamp(focus.x, -(portrait ? 24 : 15), portrait ? 24 : 15), fz = clamp(focus.z * 0.3, -3, 3);
   const k = 1 - Math.exp(-4 * dt);
   camPos.x = lerp(camPos.x, fx * 0.95, k); camPos.y = lerp(camPos.y, portrait ? 30 : 17, k); camPos.z = lerp(camPos.z, (portrait ? 26 : 22) + fz * 0.5, k);
