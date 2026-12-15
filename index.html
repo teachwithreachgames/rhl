@@ -3492,6 +3492,12 @@ function importCode(code) {
   delete obj.league;
   obj.team = sanitizeTeam(obj.team);
   if (obj.season && (!obj.season.keys || !obj.season.table)) obj.season = null;
+  if (!Array.isArray(obj.history)) delete obj.history; else obj.history = obj.history.filter(h => h && typeof h === 'object');
+  if (!obj.career || typeof obj.career !== 'object') delete obj.career;
+  if (!obj.boost || typeof obj.boost !== 'object') delete obj.boost;
+  else for (const id of Object.keys(obj.boost)) { const b = obj.boost[id]; if (!b || typeof b !== 'object') { delete obj.boost[id]; continue; }
+    for (const f of Object.keys(b)) { if (!TEAM_KEYS.includes(f)) delete b[f]; else b[f] = Math.max(0, Math.min(9, b[f] | 0)); } }
+  delete obj.next;
   return obj;
 }
 
@@ -3541,9 +3547,14 @@ function menuAct(a, d) {
     case 'doimport': doImport(i); break;
     case 'newseason': newSeason(i); break;
     case 'cont': showHub(i); break;
-    case 'hub': showHub(RHL.slot); break;
+    case 'hub': RHL.confirmSim = false; showHub(RHL.slot); break;
     case 'play': playSeasonGame(); break;
     case 'sim': simSeasonGame(); break;
+    case 'simPO': if (RHL.confirmSim) { RHL.confirmSim = false; simToPlayoffs(); } else { RHL.confirmSim = true; showHub(RHL.slot); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'simPO'); markFocus(); } break;
+    case 'nxDiff': case 'nxLen': { const sl = SLOTS[RHL.slot], S = sl.season, nx = sl.next || (sl.next = { diff: S.diffIdx, len: S.len || 6 });
+      if (a === 'nxDiff') nx.diff = (nx.diff + 1) % DIFF_NAMES.length; else nx.len = nx.len === 6 ? 12 : 6;
+      saveSlots(); showHub(RHL.slot); RHL.focus = menuButtons().findIndex(b => b.dataset.act === a); markFocus(); break; }
+    case 'history': showHistory(); break;
     case 'upg': showUpgrades(); break;
     case 'buy': buyUpgrade(+d.p, d.k); break;
     case 'resume': togglePause(); break;
@@ -3631,8 +3642,8 @@ function showSlots() {
     if (!slot) return `<div class="slot empty"><div class="slotinfo"><b>SLOT ${i + 1}</b><small>Empty</small></div>
       <button class="mbtn" data-act="create" data-i="${i}">CREATE TEAM</button></div>`;
     const T = slot.team, S = slot.season, live = S && S.phase !== 'done';
-    return `<div class="slot">${logoSVG(T, 56)}<div class="slotinfo"><b>${esc(T.city)} ${esc(T.name)}</b><small>${esc(seasonStatus(slot))}${S ? ' · ' + DIFF_NAMES[S.diffIdx] : ''}</small></div>
-      <div class="slotbtns">${live ? `<button class="mbtn hot" data-act="cont" data-i="${i}">CONTINUE</button>` : `<button class="mbtn hot" data-act="newseason" data-i="${i}">START SEASON</button>`}
+    return `<div class="slot">${logoSVG(T, 56)}<div class="slotinfo"><b>${esc(T.city)} ${esc(T.name)}</b><small>${S ? `Season ${seasonNo(slot)} · ` : ''}${esc(seasonStatus(slot))}${S ? ' · ' + DIFF_NAMES[S.diffIdx] : ''}${slot.career && slot.career.cups ? ` · ${slot.career.cups} Rec Cup${slot.career.cups > 1 ? 's' : ''}` : ''}</small></div>
+      <div class="slotbtns">${live ? `<button class="mbtn hot" data-act="cont" data-i="${i}">CONTINUE</button>` : `<button class="mbtn hot" data-act="${S ? 'cont' : 'newseason'}" data-i="${i}">${S ? 'SEASON RECAP' : 'START SEASON'}</button>`}
       <button class="mbtn" data-act="edit" data-i="${i}">EDIT TEAM</button>
       <button class="mbtn" data-act="code" data-i="${i}">SAVE CODE</button>
       <button class="mbtn ${RHL.confirmDel === i ? 'warn' : ''}" data-act="del" data-i="${i}">${RHL.confirmDel === i ? 'CONFIRM DELETE' : 'DELETE'}</button></div></div>`;
@@ -3810,20 +3821,89 @@ function updatePreview(dt) {
 }
 
 // ---------- season ----------
-const teamByKey = (slot, k) => k === 'YOU' ? slot.team : leagueTeams().find(T => T.id === k);
+// Season mode only: a slot's league clubs get better each offseason. The gains live in slot.boost and are
+// applied to copies of the clubs here, so Quick Game and Practice always use the original ratings.
+const TEAM_KEYS = ['spd', 'sht', 'chk', 'pas', 'end', 'gol'], LG_CACHE = new WeakMap();
+function teamByKey(slot, k) {
+  if (k === 'YOU') return slot.team;
+  const T = leagueTeams().find(X => X.id === k); if (!T || !slot.boost || !slot.boost[k]) return T;
+  const sig = JSON.stringify(slot.boost); let C = LG_CACHE.get(slot);
+  if (!C || C.sig !== sig) LG_CACHE.set(slot, C = { sig, teams: {} });
+  if (!C.teams[k]) {
+    const b = slot.boost[k], stats = { ...T.stats };
+    for (const f of TEAM_KEYS) stats[f] = Math.min(10, (stats[f] == null ? 6 : stats[f]) + (b[f] || 0));
+    C.teams[k] = { ...T, stats, _roster: undefined };
+  }
+  return C.teams[k];
+}
+// offseason: every club gets 2–3 rating points (one club breaks out with 4, one rebuilds with 1), each on a
+// random rating still below 10 — about the pace your team improves with upgrades
+function offseasonBoost(slot) {
+  slot.boost = slot.boost || {};
+  const ids = leagueTeams().map(T => T.id), shuffled = ids.slice().sort(() => Math.random() - 0.5), news = [];
+  for (const id of ids) {
+    const n = id === shuffled[0] ? 4 : id === shuffled[1] ? 1 : 2 + (Math.random() < 0.5 ? 1 : 0);
+    const b = slot.boost[id] || (slot.boost[id] = {}), got = {};
+    for (let i = 0; i < n; i++) {
+      const cur = teamByKey(slot, id).stats, open = TEAM_KEYS.filter(f => (cur[f] == null ? 6 : cur[f]) < 10);
+      if (!open.length) break;
+      const f = pick(open); b[f] = (b[f] || 0) + 1; got[f] = (got[f] || 0) + 1;
+    }
+    news.push({ id, got, tag: n === 4 ? 'BREAKOUT' : n === 1 ? 'REBUILDING' : '' });
+  }
+  return news;
+}
+const teamOvr = T => { const st = teamStats(T); return TEAM_KEYS.reduce((a, f) => a + (st[f] == null ? 6 : st[f]), 0) / TEAM_KEYS.length; };
+// ---------- franchise: seasons roll over with the same roster ----------
+// When a finished season is replaced, it goes into slot.history (record, finish, playoffs, your awards) and
+// your players' numbers go into slot.career (by roster spot). Unspent upgrade points carry over.
+const sumInto = (dst, src) => { for (const [f, v] of Object.entries(src || {})) if (typeof v === 'number') dst[f] = (dst[f] || 0) + v; return dst; };
+function playoffResult(S) {
+  const P = S.playoffs;
+  if (S.champ === 'YOU') return 'WON THE REC CUP';
+  if (P && P.final && serIn(P.final, 'YOU')) return 'LOST IN THE FINAL';
+  if (P && P.semis.some(x => serIn(x, 'YOU'))) return 'LOST IN THE SEMIFINAL';
+  return 'MISSED THE PLAYOFFS';
+}
+function seasonTotals(S, k) {          // one roster spot's numbers for a season (regular + playoffs)
+  return k === 'G' ? sumInto(sumInto({}, S.gstats.YOU), (S.gstatsP || {}).YOU) : sumInto(sumInto({}, S.pstats['YOU:' + k]), (S.pstatsP || {})['YOU:' + k]);
+}
+function archiveSeason(slot) {
+  const S = slot.season; if (!S || S.phase !== 'done' || S.archived) return;
+  const t = S.table.YOU, C = teamByKey(slot, S.champ), A = seasonAwards(slot) || [];
+  const R = roster(slot.team), lines = R.skaters.map((p, k) => ({ p, x: seasonTotals(S, k) })).filter(o => o.x.gp);
+  const top = lines.sort((a, b) => ((b.x.g + (b.x.a || 0)) - (a.x.g + (a.x.a || 0))) || b.x.g - a.x.g)[0];
+  slot.history = slot.history || [];
+  slot.history.push({ n: slot.history.length + 1, len: S.len || 6, diff: S.diffIdx, w: t.w, l: t.l, otl: t.otl, pts: t.pts, gf: t.gf, ga: t.ga,
+    finish: S.finish || standings(S).indexOf('YOU') + 1, po: playoffResult(S), cup: S.champ === 'YOU', champ: `${C.city} ${C.name}`,
+    awards: A.filter(w => w.k === 'YOU').map(w => `${w.title}: #${w.num} ${w.name}`),
+    top: top ? `#${top.p.num} ${top.p.first} ${top.p.last} · ${top.x.g} G, ${top.x.a || 0} A` : '' });
+  slot.career = slot.career || {};
+  for (let k = 0; k < R.skaters.length; k++) slot.career[k] = sumInto(slot.career[k] || {}, seasonTotals(S, k));
+  slot.career.G = sumInto(slot.career.G || {}, seasonTotals(S, 'G'));
+  slot.career.cups = (slot.career.cups || 0) + (S.champ === 'YOU' ? 1 : 0);
+  S.archived = true;
+}
+const seasonNo = slot => (slot.history ? slot.history.length : 0) + (slot.season && !slot.season.archived ? 1 : 0) || 1;
 function newSeason(i) {
   const slot = SLOTS[i]; RHL.slot = i;
+  const prev = slot.season, carry = prev ? (prev.upg || 0) : 0;
+  if (prev) archiveSeason(slot);
+  const news = prev && prev.phase === 'done' ? offseasonBoost(slot) : null;
+  // a team's next season defaults to its last season's settings (changeable on the SEASON COMPLETE panel)
+  const nx = slot.next || (prev ? { diff: prev.diffIdx, len: prev.len || 6 } : { diff: RHL.diffIdx, len: RHL.seasonLen });
+  delete slot.next;
   // every preset club joins you: 7 teams, round robin over 7 rounds, each team plays 6 games and sits out once.
   // Your bye is scheduled last, so your 6 games come first and the final round is simulated before the playoffs.
   const others = leagueTeams().map(T => T.id).sort(() => Math.random() - 0.5);
   const keys = ['YOU', ...others], arr = [...keys, 'BYE'], all = [];
   for (let r = 0; r < arr.length - 1; r++) { all.push([0, 1, 2, 3].map(i => [arr[i], arr[arr.length - 1 - i]])); arr.splice(1, 0, arr.pop()); }
   let rounds = all.map(rd => rd.filter(m => !m.includes('BYE')));
-  if (RHL.seasonLen === 12) rounds = rounds.concat(rounds.map(rd => rd.map(m => [m[1], m[0]])));   // 12 games: everyone twice, home and away
+  if (nx.len === 12) rounds = rounds.concat(rounds.map(rd => rd.map(m => [m[1], m[0]])));   // 12 games: everyone twice, home and away
   rounds.sort((x, y) => (x.some(m => m.includes('YOU')) ? 0 : 1) - (y.some(m => m.includes('YOU')) ? 0 : 1));
-  slot.season = { diffIdx: RHL.diffIdx, len: RHL.seasonLen, keys, rounds, round: 0, phase: 'regular',
+  slot.season = { diffIdx: nx.diff, len: nx.len, keys, rounds, round: 0, phase: 'regular',
     table: Object.fromEntries(keys.map(k => [k, { gp: 0, w: 0, l: 0, otl: 0, pts: 0, gf: 0, ga: 0 }])),
-    pstats: {}, gstats: {}, log: [], upg: 0, playoffs: null, champ: null, finish: null, energy: slot.team.skaters.map(() => 1) };
+    pstats: {}, gstats: {}, log: [], upg: carry, news, playoffs: null, champ: null, finish: null, energy: slot.team.skaters.map(() => 1) };
   saveSlots(); showHub(i);
 }
 function standings(S) {
@@ -3973,13 +4053,29 @@ function playSeasonGame() {
   game.lineup[0] = autoLineup(0, game.energy[0]);
   showLineup('pregame');
 }
-function simSeasonGame() {
+function simSeasonGame(silent) {
   const slot = SLOTS[RHL.slot], S = slot.season, ng = nextGame(slot); if (!ng) return;
   const E = seasonEnergy(S, slot.team.skaters.length), dressed = (game.defs = [slot.team, slot.team], autoLineup(0, E));
   const r = simScore(slot.team, teamByKey(slot, ng.opp));
   const La = simLines(slot.team, r.ga, r.gb, dressed);
   const SK = slot.team.skaters; S.energy = E.map((e, i) => dressed.includes(i) ? overnight(e - 0.3 * clamp(1 - (rv(SK[i], 'end') - 6) * 0.08, 0.6, 1.4), SK[i]) : 1);
-  showPostgame(finishUserGame(r.ga, r.gb, r.ot, La), true);
+  const res = finishUserGame(r.ga, r.gb, r.ot, La);
+  if (!silent) showPostgame(res, true);
+  return res;
+}
+// sims every regular-season game you have left (the rest of the league plays as normal), then shows a summary
+function simToPlayoffs() {
+  const slot = SLOTS[RHL.slot], S = slot.season; if (!S || S.phase !== 'regular') return;
+  const up0 = S.upg; let w = 0, l = 0, otl = 0, n = 0;
+  while (S.phase === 'regular' && n < 40) { const r = simSeasonGame(true); if (!r) break; n++; if (r.won) w++; else if (r.ot) otl++; else l++; }
+  const t = S.table.YOU, fin = S.finish || standings(S).indexOf('YOU') + 1;
+  const made = S.phase === 'playoffs' || (S.playoffs && S.playoffs.semis.some(x => serIn(x, 'YOU')));
+  showMenu('post', `<div class="mwrap"><p class="sub">SIMULATED ${n} GAME${n === 1 ? '' : 'S'}</p>
+    <h1 class="mt">${w}-${l}-${otl}</h1>
+    <p class="final">REGULAR SEASON: ${t.w}-${t.l}-${t.otl} · ${t.pts} PTS · ${ord(fin)} PLACE</p>
+    <p class="final ${made ? 'hotx' : ''}">${made ? 'YOU’RE IN THE PLAYOFFS! SEMIFINALS ARE BEST OF 3.' : S.phase === 'done' ? `Missed the playoffs — ${esc(teamByKey(slot, S.champ).city)} won the Rec Cup.` : 'Missed the playoffs.'}</p>
+    <p class="final hotx">+${S.upg - up0} UPGRADE POINTS</p>${S.phase === 'done' ? awardsHTML(slot) : ''}
+    <div class="mrow"><button class="mbtn hot" data-act="hub" data-back="1">CONTINUE</button></div></div>`);
 }
 function seasonEndGame() {     // from endGame() when a season game finishes
   const L = t => ({ sk: game.pgst[t].map((st, i) => game.dressed[t][i] ? { ...st } : null), gk: { sa: game.shots[1 - t], ga: game.score[1 - t] } });
@@ -4016,13 +4112,17 @@ function showHub(i) {
   if (ng) { const O = teamByKey(slot, ng.opp);
     next = `<div class="next"><span class="lbl">${ng.label} · ${ng.home ? 'HOME (COLOURS)' : 'AWAY (WHITES)'}${ng.series ? ' · ' + ng.series : ''}</span><div class="vs small">${logoSVG(T, 44)}<b>VS</b>${logoSVG(O, 44)}</div>
       <b>${esc(O.city)} ${esc(O.name)}</b><small>${esc(O.blurb || '')}</small>
-      <div class="mrow"><button class="mbtn hot" data-act="play">PLAY GAME</button><button class="mbtn" data-act="sim">SIM GAME</button></div></div>`;
+      <div class="mrow"><button class="mbtn hot" data-act="play">PLAY GAME</button><button class="mbtn" data-act="sim">SIM GAME</button>
+        ${S.phase === 'regular' ? `<button class="mbtn ${RHL.confirmSim ? 'warn' : ''}" data-act="simPO">${RHL.confirmSim ? `CONFIRM: SIM ${userGames(S) - S.round} GAMES` : 'SIM TO PLAYOFFS'}</button>` : ''}</div></div>`;
   } else {
     const C = teamByKey(slot, S.champ);
     next = `<div class="next"><span class="lbl">SEASON COMPLETE</span>${logoSVG(C, 64)}
       <b>${S.champ === 'YOU' ? '🏆 YOU WON THE REC CUP! 🏆' : esc(C.city) + ' ' + esc(C.name) + ' won the Rec Cup'}</b>
       <small>You finished ${ord(S.finish || st.indexOf('YOU') + 1)} in the regular season.</small>
-      <div class="mrow"><button class="mbtn hot" data-act="newseason" data-i="${i}">NEW SEASON</button></div></div>`;
+      <small>Your roster and upgrades come with you${S.upg ? `, plus your ${S.upg} unspent upgrade point${S.upg === 1 ? '' : 's'}` : ''}. This season goes into your team history.</small>
+      <div class="mrow"><button class="mbtn" data-act="nxDiff">NEXT SEASON: ${DIFF_NAMES[(slot.next || { diff: S.diffIdx }).diff]}</button>
+        <button class="mbtn" data-act="nxLen">${(slot.next || { len: S.len || 6 }).len} GAMES</button>
+        <button class="mbtn hot" data-act="newseason" data-i="${i}">START SEASON ${seasonNo(slot) + 1}</button></div></div>`;
   }
   migrateSeason(S);
   const serRow = x => `${teamCell(x.a)} <b class="ser">${x.wa}–${x.wb}</b> ${teamCell(x.b)}`;
@@ -4047,15 +4147,44 @@ function showHub(i) {
     .map(k => `<div class="${k === 'YOU' ? 'me' : ''}">${logoSVG(teamByKey(slot, k), 18)} ${esc(roster(teamByKey(slot, k)).goalie.last)} <b>${svp(S.gstats[k])}</b></div>`).join('') || '<div><small>No games yet</small></div>';
   showMenu('hub', `<div class="mwrap wide hub">
     <div class="hubhead">${logoSVG(T, 64)}<div><h1 class="mt">${esc(T.city)} ${esc(T.name)}</h1>
-      <small>${t.w}-${t.l}-${t.otl} · ${t.pts} PTS · ${S.len || 6}-GAME SEASON · ${DIFF_NAMES[S.diffIdx]}</small></div></div>
-    ${next}${awardsHTML(slot)}${bracket}
+      <small>SEASON ${seasonNo(slot)} · ${t.w}-${t.l}-${t.otl} · ${t.pts} PTS · ${S.len || 6}-GAME SEASON · ${DIFF_NAMES[S.diffIdx]}${slot.career && slot.career.cups ? ` · ${'🏆'.repeat(Math.min(5, slot.career.cups))}${slot.career.cups > 5 ? '×' + slot.career.cups : ''}` : ''}</small></div></div>
+    ${next}${S.news && S.phase === 'regular' && S.round === 0 ? offseasonHTML(slot, S.news) : ''}${awardsHTML(slot)}${bracket}
     <div class="lbl">${LG().id} STANDINGS</div>${table}<p class="foot">Top 4 make the playoffs · semifinals and final are best of 3.</p>
     <div class="lbl">YOUR TEAM</div>${mine}
     <div class="leaders"><div><span class="lbl">POINTS</span>${lead('pts')}</div><div><span class="lbl">GOALS</span>${lead('g')}</div><div><span class="lbl">BIG HITS</span>${lead('h')}</div><div><span class="lbl">SAVE %</span>${gk}</div></div>
-    <div class="mrow"><button class="mbtn hot" data-act="stats">LEAGUE STATS</button><button class="mbtn" data-act="sched">SCHEDULE</button><button class="mbtn ${S.upg ? 'hot' : ''}" data-act="upg">UPGRADES (${S.upg} PTS)</button><button class="mbtn" data-act="edit" data-i="${i}">EDIT TEAM</button>
+    <div class="mrow"><button class="mbtn hot" data-act="stats">LEAGUE STATS</button><button class="mbtn" data-act="sched">SCHEDULE</button><button class="mbtn" data-act="history">TEAM HISTORY</button><button class="mbtn ${S.upg ? 'hot' : ''}" data-act="upg">UPGRADES (${S.upg} PTS)</button><button class="mbtn" data-act="edit" data-i="${i}">EDIT TEAM</button>
       <button class="mbtn" data-act="season" data-back="1">SAVE &amp; EXIT</button></div></div>`);
 }
 
+function offseasonHTML(slot, news) {
+  const NAMES = { spd: 'SPD', sht: 'SHT', chk: 'CHK', pas: 'PAS', end: 'END', gol: 'GOALIE' };
+  return `<div class="lbl">📈 OFFSEASON: THE LEAGUE GOT BETTER</div><div class="awards">${news.map(n => { const T = teamByKey(slot, n.id);
+    const gains = Object.entries(n.got).map(([f, v]) => `+${v} ${NAMES[f]}`).join(' · ') || 'No changes';
+    return `<div class="award"><small>${n.tag || 'IMPROVED'} · OVR ${teamOvr(T).toFixed(1)}</small><div class="tcell">${logoSVG(T, 26)}<b>${esc(T.city)} ${esc(T.name)}</b></div><span>${gains}</span></div>`; }).join('')}</div>
+    <p class="foot">Only your season league changes — Quick Game and Practice use the original ratings.</p>`;
+}
+// ---------- team history: past seasons + career stats (this season included) ----------
+function showHistory() {
+  const slot = SLOTS[RHL.slot], S = slot.season, T = slot.team, R = roster(T), H = slot.history || [];
+  const live = S && !S.archived, car = k => { const c = sumInto({}, (slot.career || {})[k]); return live ? sumInto(c, seasonTotals(S, k)) : c; };
+  const cups = ((slot.career || {}).cups || 0) + (live && S.champ === 'YOU' ? 1 : 0);
+  const rows = H.slice().reverse().map(h => `<tr class="${h.cup ? 'me' : ''}"><td>${h.n}</td><td>${h.len} · ${DIFF_NAMES[h.diff]}</td><td>${h.w}-${h.l}-${h.otl}</td><td>${h.pts}</td><td>${h.gf}-${h.ga}</td><td>${ord(h.finish)}</td>
+      <td style="text-align:left">${h.cup ? '🏆 ' : ''}${h.po}${h.cup ? '' : `<br><small>Champs: ${esc(h.champ)}</small>`}</td>
+      <td style="text-align:left"><small>${esc(h.top)}${(h.awards || []).length ? '<br>' + h.awards.map(esc).join('<br>') : ''}</small></td></tr>`).join('');
+  const sk = R.skaters.map((p, k) => { const c = car(k), pts = (c.g || 0) + (c.a || 0);
+    return `<tr><td>${p.num}</td><td style="text-align:left">${esc(p.first)} ${esc(p.last)}</td><td>${p.pos}</td><td>${c.gp || 0}</td><td>${c.g || 0}</td><td>${c.a || 0}</td><td>${pts}</td><td>${c.s || 0}</td><td>${c.h || 0}</td></tr>`; }).join('');
+  const g = car('G');
+  showMenu('history', `<div class="mwrap wide"><div class="hubhead">${logoSVG(T, 56)}<div><h1 class="mt">TEAM HISTORY</h1>
+      <small>${esc(T.city)} ${esc(T.name)} · ${H.length + (live ? 1 : 0)} SEASON${H.length + (live ? 1 : 0) === 1 ? '' : 'S'} · ${cups ? '🏆 ' + cups + ' REC CUP' + (cups > 1 ? 'S' : '') : 'NO REC CUPS YET'}</small></div></div>
+    <div class="lbl">PAST SEASONS</div>
+    ${rows ? `<div class="tblwrap"><table class="tbl"><tr><th>SEASON</th><th>GAMES</th><th>RECORD</th><th>PTS</th><th>GF-GA</th><th>FINISH</th><th style="text-align:left">PLAYOFFS</th><th style="text-align:left">TOP PLAYER · AWARDS</th></tr>${rows}</table></div>`
+      : '<p class="foot">Finished seasons show up here once you start the next one.</p>'}
+    <div class="lbl">CAREER STATS${live ? ' (INCLUDING THIS SEASON)' : ''}</div>
+    <div class="tblwrap"><table class="tbl"><tr><th>#</th><th style="text-align:left">PLAYER</th><th>POS</th><th>GP</th><th>G</th><th>A</th><th>PTS</th><th>SHOTS</th><th>HITS</th></tr>${sk}
+      <tr><td>${R.goalie.num}</td><td style="text-align:left">${esc(R.goalie.first)} ${esc(R.goalie.last)}</td><td>G</td><td>${g.gp || 0}</td><td colspan="5">${g.w || 0}-${g.l || 0} · SV% ${fmtSv(g)}</td></tr></table></div>
+    <p class="foot">Career stats follow each roster spot, so renaming a player in EDIT TEAM keeps their numbers.</p>
+    <div class="mrow"><button class="mbtn" data-act="hub" data-back="1">BACK</button></div></div>`);
+}
 // ---------- league stats page ----------
 // every skater and goalie in the league: sortable, filter by team, regular season / playoffs / both
 const statBook = (S, phase, goalie) => {
