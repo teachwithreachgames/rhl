@@ -3851,9 +3851,11 @@ function menuAct(a, d) {
     case 'play': playSeasonGame(); break;
     case 'sim': simSeasonGame(); break;
     case 'simPO': if (RHL.confirmSim) { RHL.confirmSim = false; simToPlayoffs(); } else { RHL.confirmSim = true; showHub(RHL.slot); RHL.focus = menuButtons().findIndex(b => b.dataset.act === 'simPO'); markFocus(); } break;
+    case 'curDiff': { const sl = SLOTS[RHL.slot], S = sl.season; if (seasonFresh(S)) { S.diffIdx = clamp(+d.v | 0, 0, DIFF_NAMES.length - 1); saveSlots(); }
+      showHub(RHL.slot); RHL.focus = menuButtons().findIndex(b => b.dataset.act === a && b.dataset.v === d.v); markFocus(); break; }
     case 'nxDiff': case 'nxLen': { const sl = SLOTS[RHL.slot], S = sl.season, nx = sl.next || (sl.next = { diff: S.diffIdx, len: S.len || 6 });
-      if (a === 'nxDiff') nx.diff = (nx.diff + 1) % DIFF_NAMES.length; else nx.len = nx.len === 6 ? 12 : 6;
-      saveSlots(); showHub(RHL.slot); RHL.focus = menuButtons().findIndex(b => b.dataset.act === a); markFocus(); break; }
+      if (a === 'nxDiff') nx.diff = clamp(+d.v | 0, 0, DIFF_NAMES.length - 1); else nx.len = +d.v === 12 ? 12 : 6;
+      saveSlots(); showHub(RHL.slot); RHL.focus = menuButtons().findIndex(b => b.dataset.act === a && b.dataset.v === d.v); markFocus(); break; }
     case 'history': showHistory(); break;
     case 'upg': showUpgrades(); break;
     case 'buy': buyUpgrade(+d.p, d.k); break;
@@ -4116,7 +4118,9 @@ function pvRefresh() {
 }
 function updatePreview(dt) {
   if (!PV.r || game.menu !== 'editor') return;
-  for (const r of [PV.sk, PV.gk]) { if (!r.root.visible) continue; r.root.rotation.y += dt * 0.7; r.update(dt, 0.06, r.goalie ? 'goalie' : ''); }
+  for (const r of [PV.sk, PV.gk]) { if (!r.root.visible) continue; r.root.rotation.y += dt * 0.7; r.root.updateMatrixWorld();
+    if (!r.goalie) r.bladeTarget.set(1.25, 0.03, 0.4);          // same stick spot as in a game (closer in pulled the bottom arm into the chest)
+    r.update(dt, r.goalie ? 0.06 : 0.12, r.goalie ? 'goalie' : ''); }
   const goalie = PV.gk.root.visible;
   PV.cam.position.set(0, goalie ? 1.5 : 1.75, goalie ? 4.6 : 5.0); PV.cam.lookAt(0, goalie ? 0.75 : 1.0, 0);
   PV.r.render(PV.scene, PV.cam);
@@ -4416,7 +4420,9 @@ function showHub(i) {
     next = `<div class="next"><span class="lbl">${ng.label} · ${ng.home ? 'HOME (COLOURS)' : 'AWAY (WHITES)'}${ng.series ? ' · ' + ng.series : ''}</span><div class="vs small">${logoSVG(T, 44)}<b>VS</b>${logoSVG(O, 44)}</div>
       <b>${esc(O.city)} ${esc(O.name)}</b><small>${esc(O.blurb || '')}</small>
       <div class="mrow"><button class="mbtn hot" data-act="play">PLAY GAME</button><button class="mbtn" data-act="sim">SIM GAME</button>
-        ${S.phase === 'regular' ? `<button class="mbtn ${RHL.confirmSim ? 'warn' : ''}" data-act="simPO">${RHL.confirmSim ? `CONFIRM: SIM ${userGames(S) - S.round} GAMES` : 'SIM TO PLAYOFFS'}</button>` : ''}</div></div>`;
+        ${S.phase === 'regular' ? `<button class="mbtn ${RHL.confirmSim ? 'warn' : ''}" data-act="simPO">${RHL.confirmSim ? `CONFIRM: SIM ${userGames(S) - S.round} GAMES` : 'SIM TO PLAYOFFS'}</button>` : ''}</div>
+      ${seasonFresh(S) ? `<span class="lbl">DIFFICULTY (CAN CHANGE UNTIL YOUR FIRST GAME)</span>
+      <div class="mrow">${DIFF_NAMES.map((d, k) => `<button class="mbtn ${S.diffIdx === k ? 'hot' : ''}" data-act="curDiff" data-v="${k}">${d}</button>`).join('')}</div>` : ''}</div>`;
   } else {
     const C = teamByKey(slot, S.champ);
     next = `<div class="next"><span class="lbl">SEASON COMPLETE</span>${logoSVG(C, 64)}
@@ -4424,9 +4430,12 @@ function showHub(i) {
       <small>You finished ${ord(S.finish || st.indexOf('YOU') + 1)} in the regular season.</small>
       ${S.champ === 'YOU' ? '<div class="mrow"><button class="mbtn hot" data-act="celebrate">🏆 WATCH CELEBRATION</button></div>' : ''}
       <small>Your roster and upgrades come with you${S.upg ? `, plus your ${S.upg} unspent upgrade point${S.upg === 1 ? '' : 's'}` : ''}. This season goes into your team history.</small>
-      <div class="mrow"><button class="mbtn" data-act="nxDiff">NEXT SEASON: ${DIFF_NAMES[(slot.next || { diff: S.diffIdx }).diff]}</button>
-        <button class="mbtn" data-act="nxLen">${(slot.next || { len: S.len || 6 }).len} GAMES</button>
-        <button class="mbtn hot" data-act="newseason" data-i="${i}">START SEASON ${seasonNo(slot) + 1}</button></div></div>`;
+      ${(() => { const nx = slot.next || { diff: S.diffIdx, len: S.len || 6 };
+        return `<span class="lbl">NEXT SEASON DIFFICULTY</span>
+        <div class="mrow">${DIFF_NAMES.map((d, k) => `<button class="mbtn ${nx.diff === k ? 'hot' : ''}" data-act="nxDiff" data-v="${k}">${d}</button>`).join('')}</div>
+        <span class="lbl">SEASON LENGTH</span>
+        <div class="mrow">${[6, 12].map(L => `<button class="mbtn ${nx.len === L ? 'hot' : ''}" data-act="nxLen" data-v="${L}">${L} GAMES</button>`).join('')}</div>
+        <div class="mrow"><button class="mbtn hot big" data-act="newseason" data-i="${i}">START SEASON ${seasonNo(slot) + 1} · ${DIFF_NAMES[nx.diff]} · ${nx.len} GAMES</button></div>`; })()}</div>`;
   }
   migrateSeason(S);
   const serRow = x => `${teamCell(x.a)} <b class="ser">${x.wa}–${x.wb}</b> ${teamCell(x.b)}`;
@@ -4468,6 +4477,8 @@ function offseasonHTML(slot, news) {
     <p class="foot">Only your season league changes — Quick Game and Practice use the original ratings.</p>`;
 }
 // ---------- team history: past seasons + career stats (this season included) ----------
+// a season nobody has played a game of yet (yours or the league's) can still change difficulty
+const seasonFresh = S => S && S.phase === 'regular' && S.round === 0 && !(S.log || []).length;
 function showHistory() {
   const slot = SLOTS[RHL.slot], S = slot.season, T = slot.team, R = roster(T), H = slot.history || [];
   const live = S && !S.archived, car = k => { const c = sumInto({}, (slot.career || {})[k]); return live ? sumInto(c, seasonTotals(S, k)) : c; };
