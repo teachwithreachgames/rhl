@@ -446,6 +446,19 @@ Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 24, bottom: -24, n
 scene.add(sun);
 
 // ---- graphics quality: HIGH (sharp, shadows) or LOW (faster: Chromebooks / older laptops). Saved; weak devices start on LOW ----
+// ---------- GoatCounter (privacy-friendly visit counter: no cookies, no personal data) ----------
+// Put your GoatCounter code here: 'teachwithreach' means https://teachwithreach.goatcounter.com. Empty = off.
+const GC_CODE = 'teachwithreach';
+if (GC_CODE && !/^(localhost|127\.|0\.0\.0\.0)/.test(location.hostname)) {
+  const sc = document.createElement('script'); sc.async = true; sc.src = 'https://gc.zgo.at/count.js';
+  sc.dataset.goatcounter = `https://${GC_CODE}.goatcounter.com/count`; document.head.appendChild(sc);
+}
+// game events show up in GoatCounter as paths like "rhl/quick-game" (ticked as events, not page views)
+const TRACKED = {};
+function track(name, once) {
+  if (!GC_CODE || (once && TRACKED[name])) return; TRACKED[name] = true;
+  try { if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: 'rhl/' + name, title: 'RHL: ' + name, event: true }); } catch (e) {}
+}
 const GFX = { mode: 'HIGH' };
 // camera: BROADCAST = side-on (the original) · NHL = end-to-end behind your team, which always attacks up the screen
 const CAM = { mode: (() => { try { return localStorage.getItem('rhl_cam') === 'NHL' ? 'NHL' : 'BROADCAST'; } catch (e) { return 'BROADCAST'; } })(), atk: 0 };
@@ -453,6 +466,7 @@ const CAM_NAMES = { BROADCAST: 'BROADCAST (SIDE)', NHL: 'NHL (END TO END)' };
 const nhlCam = () => CAM.mode === 'NHL' && game.state !== 'title' && game.state !== 'replay';
 const NEAR_SIDE = [];                          // glass + crowd on the near side: only shown with the NHL camera
 function setCam(mode) {
+  if (mode === 'NHL') track('camera-nhl', true);
   CAM.mode = mode; CAM.atk = 0; try { localStorage.setItem('rhl_cam', mode); } catch (e) {}
   for (const m of NEAR_SIDE) m.visible = mode === 'NHL';
 }
@@ -3362,6 +3376,7 @@ function updateConfetti(C, dt) {
 }
 function celebBanner(html, cls = 'show') { const b = $('celebBanner'); b.className = ''; b.innerHTML = html; void b.offsetWidth; b.className = cls; }
 function startCelebration(slotIdx, done) {
+  track('rec-cup-celebration');
   const slot = SLOTS[slotIdx], S = slot.season, T = slot.team, R = roster(T);
   sfx.init(); hideOverlay(); game.menu = ''; game.paused = false;
   game.mode = 'season'; game.defs = [T, T]; game.awayTeam = -1; game.diffIdx = S ? S.diffIdx : 1;
@@ -3582,6 +3597,7 @@ function practiceAct(a) {
   RHL.focus = menuButtons().findIndex(b => b.dataset.act === a); markFocus();
 }
 function startPractice() {
+  track('practice');
   sfx.init(); const QL = practiceTeams();
   game.mode = 'practice'; game.defs = [QL[game.teamIdx[0]], QL[game.teamIdx[1]]]; game.awayTeam = 1; game.youHome = true;
   freshGameState(); applyTeams(); saveSel();
@@ -3636,6 +3652,7 @@ function showSelect() {
     <p class="foot">W / S choose · A / D change · ENTER start · 3 periods of ${CFG.PERIOD_LEN / 60} min</p></div>`);
 }
 function prepQuickGame() {
+  track('quick-game');
   game.mode = 'quick'; freshGameState(); showLineup('pregame');
 }
 function selChange(row, d) {
@@ -3725,6 +3742,7 @@ function loadSlots(lg) {
 let SLOTS = loadSlots(game.league);
 function saveSlots() { try { localStorage.setItem(LG().key, JSON.stringify(SLOTS)); } catch (e) {} }
 function setLeague(lg) {
+  if (lg === 'RWHL') track('league-rwhl', true);
   if (!LEAGUES[lg] || lg === game.league) return;
   game.league = lg; try { localStorage.setItem('rhl_league', lg); } catch (e) {}
   SLOTS = loadSlots(lg);
@@ -4192,6 +4210,7 @@ function archiveSeason(slot) {
 }
 const seasonNo = slot => (slot.history ? slot.history.length : 0) + (slot.season && !slot.season.archived ? 1 : 0) || 1;
 function newSeason(i) {
+  track(SLOTS[i] && SLOTS[i].season ? 'season-next' : 'season-new');
   const slot = SLOTS[i]; RHL.slot = i;
   const prev = slot.season, carry = prev ? (prev.upg || 0) : 0;
   if (prev) archiveSeason(slot);
@@ -4351,6 +4370,7 @@ function finishUserGame(ga, gb, ot, La, Lb) {
 function overnight(e, p) { const en = rv(p, 'end'); return Math.min(1, Math.max(e + 0.45 * (1 + (en - 6) * 0.08), 0.75 + (en - 6) * 0.04)); }
 function seasonEnergy(S, n) { if (!S.energy || S.energy.length !== n) S.energy = Array(n).fill(1); return S.energy; }
 function playSeasonGame() {
+  track('season-game');
   const slot = SLOTS[RHL.slot], S = slot.season, ng = nextGame(slot); if (!ng) return;
   game.mode = 'season'; game.diffIdx = S.diffIdx; game.youHome = ng.home; RHL.nextLabel = ng.label + (ng.home ? ' · HOME' : ' · AWAY');
   game.defs = [slot.team, teamByKey(slot, ng.opp)];
